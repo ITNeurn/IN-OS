@@ -23,6 +23,7 @@
 | 容错压测（损坏 / 位翻转 / 批量故障 / 池耗尽） | ✅ | 13 项，200 轮耐久 |
 | **EL0 用户任务 + `svc` 系统调用** | ✅ | `用户任务 3`：SPSR.M=0 证明在 EL0，write/gettick/exit 实测 |
 | **每任务页表 + ASID + 协作式切换** | ✅ | 3 个任务按 ASID 1/2/3 轮转，退出后回到 EL1 终端 |
+| **X86→ARM 翻译层（L1+L2）** | ✅ | `翻译运行`：流水线端到端贯通，产物注入 EL0 执行（SPSR.M=0 证明） |
 
 ---
 
@@ -35,6 +36,7 @@
 ├───────────────────────────────────────────────┤
 │  调度 sched.c（64 任务池 / 4 优先级 / 看门狗）  │
 │  备份恢复主链 core_chain.c（14 个模块）         │
+│  翻译层 trans_chain.c（X86→ARM，与 x86 端对称） │
 │  真实后端 core_backend.c（任务内存 / RAM 盘）   │
 ├───────────────────────────────────────────────┤
 │  用户态 user.c / user_asm.S（EL0 + svc + ASID） │
@@ -61,6 +63,27 @@
 - 系统调用 ABI：`x0=号`（0 exit / 1 write / 2 yield / 3 gettick），`x1..x2` 参数，`x0` 返回；
 - 协作式切换：EL0 下 SPSR 屏蔽 IRQ，任务通过 `svc yield` 主动让出；全部退出后 `eret` 回 EL1 终端；
 - 注意：AArch64 的 `SVC` 异常里 `ELR_EL1` **已指向下一条指令**，处理器不能像某些文档那样再 `+4`。
+
+### 翻译层（X86→ARM，与 x86 端对称）
+
+系统设计是**跨架构双向运行**：x86 平台跑 ARM 镜像（`arm2x86_trans.c`），ARM 平台跑 x86 镜像（本层 `x862arm_trans.c`）。两边结构严格对称，方向相反。
+
+```
+X86 中间码 ──► 编译(ARCH_X86) ──► X86 二进制
+                                     │
+                                     ▼
+                          x86_to_arm_convert   (L1 桩=原样拷贝; L3 填实真实解码)
+                                     │
+                                     ▼
+                          ARM 二进制 ──► 注入 EL0 任务槽 (user_run_bin) ──► 执行
+```
+
+- `arm64/trans_chain.c` 照 `core_chain.c` 的模式，用 `#include` 把翻译层 4 个文件（编译核心 / 缓存 / 转发 / 翻译分发）编入同一翻译单元，并提供裸机后端；
+- **L1（骨架）**：`ir_to_machine` / `x86_to_arm_convert` 为桩（原样拷贝），与 x86 端 `arm_to_x86_convert` 桩对称；
+- **L2（可注入执行）**：`user.c` 新增 `user_run_bin(slot, code, len)`，把外部二进制拷进任务代码页 `0x80001000`、设 `ELR/SPSR`、作为单任务在 EL0 启动；`sys_submit_exec_bin_arm` 调用它，翻译产物有真实执行容器；
+- 修复：`cache_manager.c` 的 `cache_mgr_compile` 在编译分支**遗漏了把产物回填 `out_bin`**（x86 端因全是桩未暴露），已补上 `compile_get_output`，流水线才能真实产出二进制；
+- 裸机适配：翻译层共享文件的 `<stdint.h>`/`<string.h>` 用 `INOS_FREESTANDING` 守卫跳过；本文件提供全局 `memcpy`/`memset`/`strcpy` 映射到 klib（编译器对大结构体赋值会隐式生成 `memcpy` 调用，宏拦不住，必须给全局符号）；
+- 演示：CLI `翻译运行`（`transrun`/`xlat`/`fanyi`）取内置 `.usertext` 的 275 字节充当"待翻译 x86 镜像"，桩原样输出后是合法 AArch64 码，注入 EL0 真实执行并产生 `svc` 输出，`SPSR.M=0` 自证在用户态。**这验证的是流水线贯通 + 执行容器工作**；等 L3 填实 `x86_to_arm_convert` 后，换成真 x86 字节输入即可。
 
 ### 内存布局（QEMU virt，MMU 开启，恒等映射）
 
@@ -95,7 +118,8 @@ arm64/
 ├── cn_cmds.h           中文 / 拼音 / 英文别名共享层
 ├── core_backend.c      备份链真实后端（任务内存 / RAM 盘 / 冻结）
 ├── core_chain.c        14 个模块 + 主链自检 + 容错压测
-├── user.c              EL0 用户任务：每任务页表 / ASID / svc 分发 / 协作切换
+├── trans_chain.c       X86→ARM 翻译层（编入翻译层 4 文件 + 裸机后端 + 演示）
+├── user.c              EL0 用户任务：每任务页表 / ASID / svc 分发 / 协作切换 / 二进制注入
 ├── user_asm.S          用户态汇编：eret 进入 EL0、svc 向量、上下文切换、用户程序
 ├── build_arm64.ps1     构建并启动
 ├── run_gui.ps1         图形像素校验
@@ -151,6 +175,7 @@ powershell -File tolerance_test.ps1
 | 容错压测 `[轮数]` | `stress` / `yace` | 容错压测 |
 | 内存 | `mmu` / `paging` | 查看 MMU 状态与映射区域 |
 | 用户任务 `[数量]` | `utask` / `usertask` | 启动 1-4 个 EL0 用户任务演示（协作式切换） |
+| 翻译运行 | `transrun` / `xlat` / `fanyi` | X86→ARM 翻译流水线端到端演示（产物注入 EL0 执行） |
 | 启动UI | `ui` | 进入图形桌面 |
 | 退出 / 重启 / 关机 | `exit` / `reboot` / `halt` | 生命周期 |
 
@@ -173,6 +198,7 @@ powershell -File tolerance_test.ps1
 3. **单核**（`-smp 1`），未验证 SMP 与并发竞态。
 4. **GUI 无键盘驱动**，输入仍走串口。
 5. 系统镜像解析（5 个模块）尚未纳入。
+6. **翻译层为 L1 桩**：`x86_to_arm_convert` 原样拷贝，未做真实 x86 指令解码；流水线与执行容器已通，L3 填实解码后即可跑真 x86 镜像。
 
 要把"容错"做实，下一步是：开 MMU → EL0 用户任务 → 异常转任务死亡。开发方法见 [驱动开发指南](../docs/驱动开发指南.md)。
 

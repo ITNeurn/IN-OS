@@ -2,11 +2,13 @@
 #ifndef COMPILE_FORWARD_H
 #define COMPILE_FORWARD_H
 
+#ifndef INOS_FREESTANDING
 #include <stdint.h>
 #include <string.h>
+#endif
 
 // 下层依赖：编译核心、缓存管理器
-extern int cache_mgr_compile(uint32_t seg_id, int arch, unsigned char *ir_data, int ir_len, unsigned char *out_bin, uint32_t *out_len);
+extern int cache_mgr_compile(uint32_t seg_id, arch_t arch, unsigned char *ir_data, int ir_len, unsigned char *out_bin, uint32_t *out_len);
 extern int cache_mgr_init(const char *cache_path);
 
 // 编译任务类型
@@ -19,7 +21,7 @@ typedef enum {
 typedef struct {
     compile_task_type_t task_type;
     uint32_t seg_id;
-    int target_arch;
+    arch_t target_arch;
     unsigned int ir_len;
     unsigned char ir_buf[4096];
 } compile_task_t;
@@ -63,7 +65,7 @@ int forward_init(const char *path)
  * @param ir_len 数据长度
  * @return 1任务入队成功，0任务池已满
  */
-int forward_add_single_task(uint32_t seg_id, int arch, unsigned char *ir_data, int ir_len)
+int forward_add_single_task(uint32_t seg_id, arch_t arch, unsigned char *ir_data, int ir_len)
 {
     if(task_cnt >= MAX_FORWARD_TASK)
         return 0;

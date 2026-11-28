@@ -2,13 +2,15 @@
 #ifndef ARM2X86_TRANS_H
 #define ARM2X86_TRANS_H
 
+#ifndef INOS_FREESTANDING
 #include <stdint.h>
 #include <string.h>
+#endif
 
 // 下层编译转发接口
 extern int forward_run_all_tasks(unsigned char *out_bin, uint32_t *out_total_len);
 extern int forward_init(const char *cache_path);
-extern int forward_add_single_task(uint32_t seg_id, int arch, unsigned char *ir_data, int ir_len);
+extern int forward_add_single_task(uint32_t seg_id, arch_t arch, unsigned char *ir_data, int ir_len);
 
 // 内核底层执行提交系统调用
 extern int sys_submit_exec_bin(uint32_t pid, unsigned char *bin_data, uint32_t bin_len);

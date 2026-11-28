@@ -63,6 +63,7 @@ static void cn_help(void) {
     kprintf("  容错压测 [轮数] 损坏/位翻转/批量故障/看门狗/池耗尽/冻结风暴 (stress/yace)\n");
     kprintf("  内存            查看 MMU 状态与恒等映射区域 (mmu/paging)\n");
     kprintf("  用户任务 [数量] 在 EL0 运行用户任务演示, 协作式切换 (utask/usertask/yonghu)\n");
+    kprintf("  翻译运行       X86镜像->编译->ARM翻译->注入EL0执行 流水线演示 (transrun/xlat/fanyi)\n");
     kprintf("  重启 / 关机\n");
     kprintf("提示: 不会打中文可直接敲拼音/英文, 如 bangzhu、help、su;\n");
     kprintf("      也可输入英文后回车直接执行 (命令名支持中英双语别名)。\n");
@@ -76,7 +77,7 @@ static void cn_about(void) {
             (unsigned long)plat_freq());
     kprintf("        GICv2 中断控制器, 抢占式调度 (100Hz 定时器驱动)\n");
     kprintf("  核心: 超级调度器 (任务池 %d / 四级优先级 / 看门狗 / 自愈)\n", MAX_TASK);
-    kprintf("  流水线: 等待→ARM编译→X86翻译→缓存→转发→运行\n");
+    kprintf("  流水线: 等待→X86编译→ARM翻译→缓存→转发→运行\n");
     kprintf("  当前权限: %s\n", g_priv ? "最高权限" : "用户层");
     kprintf("==================================================\n");
 }
@@ -219,6 +220,12 @@ static void cli_exec(char *args[], int argc) {
         uint64_t done = user_run(n);
         kprintf("用户任务演示结束: %lu 个任务已退出, 已返回 EL1 内核终端。\n",
                 (unsigned long)done);
+        return;
+    }
+    if (cmd_is(cmd, "翻译运行", AL_TRANSRUN)) {
+        kprintf("正在运行 X86->ARM 翻译流水线演示 (L1 桩翻译: 输入原样输出, 产物注入 EL0)...\n");
+        int rc = trans_demo_run();
+        kprintf("翻译运行演示结束: %s\n", rc == 0 ? "成功" : "失败");
         return;
     }
     if (cmd_is(cmd, "容错压测", AL_STRESS)) {

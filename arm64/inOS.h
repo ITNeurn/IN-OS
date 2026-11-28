@@ -36,6 +36,7 @@ const uint64_t *mmu_l1_table(void);    // 内核一级页表 (用户任务页表
 
 // ---- 用户任务 (user.c / user_asm.S, M2: EL0 + svc + 协作式切换) ----
 uint64_t    user_run(int count);       // 启动 count 个 EL0 用户任务, 全部退出后返回
+uint64_t    user_run_bin(int slot, const unsigned char *code, uint32_t len);  // L2: 注入外部二进制到槽位并执行
 
 // 调度器 tick 钩子: 定时器 ISR 作为唯一 tick 入口调用 (主循环不得再调 tick_advance)
 extern void (*g_sched_tick_hook)(void);
@@ -117,6 +118,9 @@ int         sched_age_task(int idx, uint64_t ticks);  // 测试钩子: 回拨运
 // ---- 备份/恢复主链自检 (core_chain.c) ----
 int         core_selftest(void);     // 跑完整条链, 打印每步结果, 返回失败项数 (0=全通过)
 int         core_faulttest(int rounds);  // 容错压测: 损坏/位翻转/批量故障/看门狗/池耗尽/冻结风暴
+
+// ---- X86->ARM 翻译层 (trans_chain.c, 与 x86 端 arm2x86 对称) ----
+int         trans_demo_run(void);    // 端到端演示: X86镜像->编译->转换->注入EL0执行 (L1桩翻译)
 
 // ---- CLI (cli.c) ----
 #define CLI_BUF_SIZE 256

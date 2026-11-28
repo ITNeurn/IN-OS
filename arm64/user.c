@@ -84,6 +84,7 @@ static int      g_task_count  = 0;
 static int      g_done        = 0;
 static int      g_cur         = -1;
 static int      g_want        = 2;
+static int      g_single_slot = -1;   // >=0: 单任务注入模式, user_launch 只启动该槽位 (user_run_bin 用)
 static user_ctx_t g_kern_frame;   // "全部退出" 时返回内核用的伪上下文
 
 // ===================== 工具 =====================
@@ -295,6 +296,22 @@ void user_launch(void)
 {
     user_init_once();
 
+    // 单任务注入模式 (由 user_run_bin 设置): 只启动指定槽位, 不批量 reset 前 n 个
+    if (g_single_slot >= 0) {
+        int slot = g_single_slot;
+        g_single_slot = -1;                 // 消费, 避免污染下次批量启动
+        g_task_count = slot + 1;
+        g_done = 0;
+        for (int i = 0; i < slot; i++) g_ut[i].state = US_DONE;   // 不参与轮转
+        // slot 已由 user_run_bin 装载代码 + user_task_reset (READY)
+        g_cur = slot;
+        g_ut[slot].state = US_RUNNING;
+        user_set_resume(slot);
+        kprintf("[utask] 注入执行: 槽位 T%d 进入 EL0 (代码页 0x%lx)\n",
+                slot, (unsigned long)USER_CODE_VA);
+        user_resume(&g_ut[slot].ctx, g_resume_ttbr0, g_resume_tlbi);
+    }
+
     int n = g_want;
     if (n < 1) n = 1;
     if (n > 4) n = 4;                     // 演示上限, 避免刷屏
@@ -318,4 +335,27 @@ uint64_t user_run(int count)
 {
     g_want = count;
     return user_run_all();
+}
+
+// 翻译层执行后端 (L2): 把外部二进制注入到指定槽位的代码页 (0x80001000),
+// 作为单任务在 EL0 执行, 全部退出后返回退出数 (>0 表示成功跑过)。
+uint64_t user_run_bin(int slot, const unsigned char *code, uint32_t len)
+{
+    if (slot < 0 || slot >= USER_MAX_TASKS) return 0;
+    if (!code || len == 0 || len > USER_PAGE) return 0;
+
+    user_init_once();
+
+    user_task_t *u = &g_ut[slot];
+    kmemset(u->mem + USER_PAGE, 0, USER_PAGE);      // 清代码页残留
+    kmemcpy(u->mem + USER_PAGE, code, len);         // 注入到 VA 0x80001000
+    user_sync_icache(u->mem + USER_PAGE, u->mem + USER_PAGE + USER_PAGE);
+
+    user_task_reset(slot);     // elr=USER_CODE_VA, spsr=0x3C0, sp=栈顶, x0=slot
+    u->state = US_READY;
+    u->el_seen = 0;
+
+    g_single_slot = slot;
+    g_want = 1;
+    return user_run_all();     // 保存内核续延 -> user_launch(单任务分支) -> EL0, 跑完返回
 }

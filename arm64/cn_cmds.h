@@ -37,6 +37,7 @@ static const char *const AL_SELFTEST[] = {"selftest","cftest","beifenzijian",0};
 static const char *const AL_STRESS[] = {"stress","yace","rongcuo",0};            // 容错压测
 static const char *const AL_MMU[] = {"mmu","paging","neicun",0};                 // MMU 状态
 static const char *const AL_UTASK[] = {"utask","usertask","yonghu",0};           // 用户任务 (EL0)
+static const char *const AL_TRANSRUN[] = {"transrun","xlat","fanyi",0};          // 翻译运行 (X86->ARM 流水线演示)
 static const char *const AL_AUTO[]   = {"auto","zidong",0};
 static const char *const AL_STOP[]   = {"stop","tingzhi",0};
 static const char *const AL_INIT[]   = {"init","chushihua",0};
@@ -47,11 +48,12 @@ static const char *const AL_ECHO[]   = {"echo",0};
 static const char *const AL_IRQ[]    = {"irq",0};
 
 // 中文任务状态名 (对应 task_state_t)
+// arm64 平台语义与 x86 端相反: 流水线是 X86编译 -> ARM翻译 (cn_cmds.h 随平台对称)
 static const char *cn_state(int s) {
     switch (s) {
         case TASK_WAIT_IR:       return "等待指令";
-        case TASK_COMPILE_ARM:   return "ARM编译";
-        case TASK_TRANS_X86:     return "X86翻译";
+        case TASK_COMPILE_ARM:   return "X86编译";
+        case TASK_TRANS_X86:     return "ARM翻译";
         case TASK_CACHE_STORE:   return "缓存入库";
         case TASK_FORWARD_SCHED: return "转发调度";
         case TASK_RUNNING:       return "运行中";
@@ -83,7 +85,8 @@ static int cmd_need_admin(const char *s) {
            cmd_is(s,"停止",AL_STOP)   || cmd_is(s,"关机",AL_HALT)   ||
            cmd_is(s,"重启",AL_REBOOT) || cmd_is(s,"剔除",AL_KILL)   ||
            cmd_is(s,"卡死",AL_HANG)   || cmd_is(s,"备份自检",AL_SELFTEST) ||
-           cmd_is(s,"容错压测",AL_STRESS) || cmd_is(s,"用户任务",AL_UTASK);
+           cmd_is(s,"容错压测",AL_STRESS) || cmd_is(s,"用户任务",AL_UTASK) ||
+           cmd_is(s,"翻译运行",AL_TRANSRUN);
 }
 
 #endif // CN_CMDS_H
