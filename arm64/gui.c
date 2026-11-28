@@ -257,47 +257,49 @@ static void gprintfa(int attr,const char*fmt,...){__builtin_va_list ap;__builtin
 // ====================== 桌面 / 监控窗 ======================
 static void draw_window(int x,int y,int w,int h,const char*title){
     fb_fill(x,y,x+w-1,y+h-1,C_WINBG); fb_frame(x,y,w,h,C_WINFRAME);
-    fb_fill(x+1,y+1,x+w-2,y+23,C_TITLEBAR); fb_str(x+10,y+4,title,C_TITLETX,C_TITLEBAR);
+    fb_fill(x+1,y+1,x+w-2,y+23,C_TITLEBAR); fcn16_text(x+10,y+1,title,C_TITLETX);
     fb_fill(x+w-18,y+8,x+w-11,y+15,C_RED); fb_fill(x+w-32,y+8,x+w-25,y+15,C_YELLOW); fb_fill(x+w-46,y+8,x+w-39,y+15,C_GREEN);
 }
 static void draw_desktop(void){
     fb_fill(0,0,(int)g_fb_w-1,(int)g_fb_h-1,C_DESKTOP);
     fb_fill(0,0,(int)g_fb_w-1,30,C_TASKBAR);
     fb_hline(0,(int)g_fb_w-1,30,C_ACCENT); fb_hline(0,(int)g_fb_w-1,31,0x1B3A57u);
-    fb_str(12,8,"IN OS  //  SUPER SCHEDULER GRAPHICAL CONSOLE  (AArch64 / QEMU virt)",0xDCEBFAu,C_TASKBAR);
-    draw_window(mon_x,mon_y,mon_w,mon_h,"SUPER SCHEDULER MONITOR  -  task pool / pipeline / watchdog");
-    draw_window(term_x,term_y,term_w,term_h,"TERMINAL  -  serial commands drive the super scheduler");
+    fcn16_text(12,4,"IN OS  //  超级调度器图形控制台  (AArch64 / QEMU virt)",0xDCEBFAu);
+    draw_window(mon_x,mon_y,mon_w,mon_h,"超级调度器监控  -  任务池 / 流水线 / 看门狗");
+    draw_window(term_x,term_y,term_w,term_h,"终端  -  串口命令驱动超级调度器");
 }
 
-static const char*const legend_name[]={"WAIT","COMP","X86","CACHE","FWD","RUN","DONE","CRASH","STUCK","RETRY"};
+static const char*const legend_name[]={"等待","编译","翻译","缓存","转发","运行","完成","崩溃","卡死","重试"};
 static const uint32_t legend_col[]={C_YELLOW,C_CYAN,C_CYAN2,C_BLUE,C_PURPLE,C_GREEN,C_GRAY,C_RED,C_ORANGE,C_PINK};
 
 static void render_monitor(void){
     const sched_stats_t*st=sched_stats();
     int cx=mon_x+12, top=mon_y+24+6;
-    static const char*labl[]={"TASK CREATED","TASK FINISHED","CRASH RECOVER","RETRY QUEUED"};
-    static const char*labr[]={"STUCK DETECT","FORWARD KB","SNAPSHOT KB","ACTIVE POOL"};
+    static const char*labl[]={"任务创建","任务完成","崩溃恢复","重试排队"};
+    static const char*labr[]={"卡死检测","转发 KB","快照 KB","活动任务"};
     uint32_t vl[]={(uint32_t)st->total_create,(uint32_t)st->total_finish,(uint32_t)st->total_crash,(uint32_t)st->total_retry};
     uint32_t vr[]={(uint32_t)st->total_stuck,(uint32_t)st->total_forward_byte/1024,(uint32_t)st->total_snap_byte/1024,(uint32_t)sched_count_active()};
     int rx=mon_x+mon_w/2;
-    for(int i=0;i<4;i++){int y=top+i*18;
-        fb_str(cx,y,labl[i],C_DIM,C_WINBG);
-        fb_fill(cx+118,y,cx+118+80,y+15,C_WINBG);   // 先清数值区: 数字变短时旧字符会残留
-        fb_u32(cx+118,y,vl[i],C_TEXT,C_WINBG);
-        fb_str(rx,y,labr[i],C_DIM,C_WINBG);
-        fb_fill(rx+118,y,rx+118+96,y+15,C_WINBG);   // 同上, 含 ACTIVE POOL 的 "/64"
-        int e=rx+118+fb_u32(rx+118,y,vr[i],C_TEXT,C_WINBG); if(i==3)fb_str(e,y,"/64",C_DIM,C_WINBG);}
-    int leg_y=top+4*18+2, lx=cx;
-    for(int i=0;i<10;i++){if(lx+58>mon_x+mon_w-12)break; fb_fill(lx,leg_y+4,lx+7,leg_y+11,legend_col[i]); fb_str(lx+12,leg_y,legend_name[i],C_TEXT,C_WINBG); lx+=58;}
-    int map_y=leg_y+22; fb_str(cx,map_y,"POOL MAP",C_DIM,C_WINBG); int map_x=cx+76;
+    // 中文标签用 fcn16 透明渲染, 每帧先清背景; 行距 20 容纳 16px 中文字形
+    for(int i=0;i<4;i++){int y=top+i*20;
+        fb_fill(cx,y-2,mon_x+mon_w-12,y+19,C_WINBG);
+        fcn16_text(cx,y,labl[i],C_DIM); fb_u32(cx+118,y+2,vl[i],C_TEXT,C_WINBG);
+        fcn16_text(rx,y,labr[i],C_DIM);
+        int e=rx+118+fb_u32(rx+118,y+2,vr[i],C_TEXT,C_WINBG); if(i==3)fb_str(e,y+2,"/64",C_DIM,C_WINBG);}
+    int leg_y=top+4*20+2, lx=cx;
+    fb_fill(cx,leg_y-2,mon_x+mon_w-12,leg_y+19,C_WINBG);
+    for(int i=0;i<10;i++){if(lx+58>mon_x+mon_w-12)break; fb_fill(lx,leg_y+4,lx+7,leg_y+11,legend_col[i]); fcn16_text(lx+12,leg_y,legend_name[i],C_TEXT); lx+=58;}
+    int map_y=leg_y+22;
+    fb_fill(cx,map_y-2,mon_x+mon_w-12,map_y+19,C_WINBG);
+    fcn16_text(cx,map_y,"任务池图",C_DIM); int map_x=cx+76;
     int cell=(mon_w-24-76)/MAX_TASK; if(cell>14)cell=14; if(cell<5)cell=5;
     for(int i=0;i<MAX_TASK;i++){int x=map_x+i*cell; fb_fill(x,map_y,x+cell-2,map_y+13,state_color(task_pool_peek(i)->state));}
     int hdr_y=map_y+22;
     fb_hline(cx,mon_x+mon_w-12,hdr_y-4,0x263445u);
-    fb_str(cx,hdr_y,"SLOT",C_DIM,C_WINBG); fb_str(cx+56,hdr_y,"PID",C_DIM,C_WINBG); fb_str(cx+112,hdr_y,"STATE",C_DIM,C_WINBG);
-    fb_str(cx+210,hdr_y,"PRIO",C_DIM,C_WINBG); fb_str(cx+292,hdr_y,"SEG",C_DIM,C_WINBG); fb_str(cx+356,hdr_y,"RETRY",C_DIM,C_WINBG); fb_str(cx+430,hdr_y,"FLAGS",C_DIM,C_WINBG);
-    fb_fill(mon_x+mon_w-126,hdr_y-2,mon_x+mon_w-12,hdr_y+15,C_WINBG);
-    fb_str(mon_x+mon_w-170,hdr_y,"AUTO:",C_DIM,C_WINBG); fb_str(mon_x+mon_w-122,hdr_y,g_auto?"ON ":"OFF",g_auto?C_GREEN:C_GRAY,C_WINBG); fb_str(mon_x+mon_w-84,hdr_y,"WDOG:ARM",C_GREEN,C_WINBG);
+    fb_fill(cx,hdr_y-2,mon_x+mon_w-12,hdr_y+19,C_WINBG);
+    fcn16_text(cx,hdr_y,"槽位",C_DIM); fb_str(cx+56,hdr_y+2,"PID",C_DIM,C_WINBG); fcn16_text(cx+112,hdr_y,"状态",C_DIM);
+    fcn16_text(cx+210,hdr_y,"优先级",C_DIM); fcn16_text(cx+292,hdr_y,"段号",C_DIM); fcn16_text(cx+356,hdr_y,"重试",C_DIM); fcn16_text(cx+430,hdr_y,"标志",C_DIM);
+    fcn16_text(mon_x+mon_w-170,hdr_y,"自动:",C_DIM); fcn16_text(mon_x+mon_w-122,hdr_y,g_auto?"开":"关",g_auto?C_GREEN:C_GRAY); fcn16_text(mon_x+mon_w-96,hdr_y,"看门狗:开",C_GREEN);
     int list_y0=hdr_y+20, list_rows=(mon_y+mon_h-8-list_y0)/16, shown=0;
     for(int i=0;i<MAX_TASK&&shown<list_rows;i++){ task_t*t=task_pool_peek(i); if(t->state==TASK_IDLE)continue; int y=list_y0+shown*16; shown++;
         fb_fill(cx,y,mon_x+mon_w-12,y+15,C_WINBG);
@@ -312,10 +314,10 @@ static void render_monitor(void){
 static void render_status(void){
     uint64_t ms=plat_tick_ms(); uint32_t s=(uint32_t)(ms/1000);
     uint32_t hh=s/3600, mm=(s/60)%60, ss=s%60;
-    char b[64]; int n=0; const char*p="TICK "; while(*p)b[n++]=*p++; n+=u32_str((uint32_t)sys_get_tick(),b+n);
-    b[n++]=' ';b[n++]=' '; b[n++]='U';b[n++]='P';b[n++]=' ';
+    char b[64]; int n=0; const char*p="节拍 "; while(*p)b[n++]=*p++; n+=u32_str((uint32_t)sys_get_tick(),b+n);
+    const char*q="  时长 "; while(*q)b[n++]=*q++;
     if(hh<10)b[n++]='0'; n+=u32_str(hh,b+n); b[n++]=':'; if(mm<10)b[n++]='0'; n+=u32_str(mm,b+n); b[n++]=':'; if(ss<10)b[n++]='0'; n+=u32_str(ss,b+n); b[n]=0;
-    int w=n*8; fb_fill((int)g_fb_w-w-24,4,(int)g_fb_w-12,24,C_TASKBAR); fb_str((int)g_fb_w-w-12,7,b,0xDCEBFAu,C_TASKBAR);
+    int w=fcn16_w(b); fb_fill((int)g_fb_w-w-24,0,(int)g_fb_w-12,28,C_TASKBAR); fcn16_text((int)g_fb_w-w-12,4,b,0xDCEBFAu);
 }
 
 // ====================== GUI 终端命令 ======================
