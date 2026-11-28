@@ -1,0 +1,118 @@
+// inOS.h — AArch64 移植版共享头 (类型/平台抽象/调度器+CLI 接口)
+#ifndef INOS_H
+#define INOS_H
+
+typedef unsigned char      uint8_t;
+typedef unsigned short     uint16_t;
+typedef unsigned int       uint32_t;
+typedef unsigned long long uint64_t;
+typedef unsigned long      uintptr_t;
+#ifndef NULL
+#define NULL ((void*)0)
+#endif
+
+// ---- 平台抽象 (plat_qemu.c 实现; 真机另写 plat_k20.c) ----
+void     plat_init(void);
+void     plat_putc(char c);
+int      plat_getc(void);          // 非阻塞轮询: 返回 ASCII, 无数据返回 -1
+uint64_t plat_tick_ms(void);       // 上电以来毫秒数 (ARM Generic Timer)
+uint64_t plat_freq(void);          // Generic Timer 频率 (Hz)
+void     plat_halt(void);
+
+// ---- 中断 / 定时器 (irq.c: GICv2 + ARM Generic Timer, P3 抢占式调度) ----
+void     plat_irq_init(void);          // 初始化 GICv2 并使能定时器 PPI
+void     plat_irq_enable(void);        // CPU 级开 IRQ (daifclr I)
+void     plat_timer_start(uint64_t freq, unsigned hz); // 启动周期定时器中断
+unsigned long irq_save(void);          // 关 IRQ 返回旧 DAIF (临界区)
+void     irq_restore(unsigned long flags);
+uint64_t plat_irq_count(void);         // 定时器 ISR 已触发次数 (诊断)
+
+// 调度器 tick 钩子: 定时器 ISR 作为唯一 tick 入口调用 (主循环不得再调 tick_advance)
+extern void (*g_sched_tick_hook)(void);
+void sched_install_tick_hook(void (*fn)(void));
+
+// ---- 控制台 (kernel.c 提供, 路由到 plat_putc; P2 会同时写帧缓冲) ----
+void cons_putc(char c);
+void cons_puts(const char *s);
+void cons_clear(void);
+void kprintf(const char *fmt, ...);
+
+// ---- klib ----
+void *kmemset(void *dst, int c, unsigned long n);
+void *kmemcpy(void *dst, const void *src, unsigned long n);
+int   kstrcmp(const char *a, const char *b);
+int   katoi(const char *s);
+unsigned long kstrtoul(const char *s, int base);
+
+// ---- 调度器 (sched.c) ----
+#define MAX_TASK 64
+#define IR_MAX_BUF 1024
+#define TIMEOUT_TICK 5000
+#define DEADLOCK_TICK 80000
+#define WATCHDOG_INTERVAL 1000
+
+typedef enum {
+    PRIORITY_IDLE=0, PRIORITY_LOW=1, PRIORITY_NORMAL=2,
+    PRIORITY_HIGH=3, PRIORITY_REAL_TIME=4
+} task_prio_t;
+typedef enum {
+    TASK_IDLE, TASK_WAIT_IR, TASK_COMPILE_ARM, TASK_TRANS_X86,
+    TASK_CACHE_STORE, TASK_FORWARD_SCHED, TASK_RUNNING,
+    TASK_CRASH_RECOVER, TASK_FINISH, TASK_STUCK_DETECT, TASK_RETRY_QUEUE
+} task_state_t;
+typedef struct {
+    uint32_t pid; task_prio_t priority; task_state_t state;
+    uint64_t create_tick, last_run_tick;
+    uint32_t seg_id, ir_len; unsigned char ir_data[IR_MAX_BUF];
+    uint8_t retry_times, is_timeout, is_stuck;
+    uint8_t suspended;   // 任务冻结 (task_freeze_core 通过 sys_interrupt_task 置位, 调度器跳过)
+} task_t;
+
+void        sched_reset(void);
+int         sched_watchdog(void);
+int         sched_create_task(uint32_t pid, task_prio_t prio, uint32_t seg_id, const unsigned char *ir, uint32_t ir_len);
+int         sched_run_task(int idx);
+int         sched_run_all(void);
+int         sched_snapshot(uint32_t pid, uint32_t vaddr, uint32_t len);
+int         sched_recover_crash(void);
+int         sched_kill_task(int idx);   // 故障注入: 运行中剔除模块 -> 崩溃恢复
+int         sched_hang_task(int idx);   // 故障注入: 模块死锁 -> 卡死检测
+int         sched_count_active(void);
+void        sched_init(void);
+void        sched_pipeline_step(void);
+const char *state_name(task_state_t s);
+const char *prio_name(task_prio_t p);
+uint64_t    sys_get_tick(void);
+void        tick_advance(void);
+void        sched_print_tasks(void);
+void        sched_print_stat(void);
+
+// GUI 用统计快照 + 演示流水线驱动
+typedef struct {
+    uint64_t total_create, total_finish, total_crash, total_retry, total_stuck,
+             total_forward_byte, total_snap_byte;
+} sched_stats_t;
+const sched_stats_t *sched_stats(void);
+int         sched_count_crash(void);
+void        sched_demo_tick(void);   // 每 tick 推进演示流水线 + 偶发故障
+task_t     *task_pool_peek(int idx); // GUI 只读访问任务槽
+
+// 冻结/查询 (供 task_freeze_core 的 sys_interrupt_task/resume/is_running 后端使用)
+int         sched_find_slot(uint32_t pid);   // pid -> 槽位, 无则 -1
+int         sched_suspend(uint32_t pid);     // 冻结任务 (成功 1)
+int         sched_resume(uint32_t pid);      // 解冻任务 (成功 1)
+int         sched_is_live(uint32_t pid);     // 任务存在且未结束
+int         sched_age_task(int idx, uint64_t ticks);  // 测试钩子: 回拨运行时间戳
+
+// ---- 备份/恢复主链自检 (core_chain.c) ----
+int         core_selftest(void);     // 跑完整条链, 打印每步结果, 返回失败项数 (0=全通过)
+int         core_faulttest(int rounds);  // 容错压测: 损坏/位翻转/批量故障/看门狗/池耗尽/冻结风暴
+
+// ---- CLI (cli.c) ----
+#define CLI_BUF_SIZE 256
+void cli_main(void);   // 进入交互式终端循环 (永不返回)
+
+// ---- GUI (gui.c) ----
+void gui_main(void);   // 帧缓冲图形桌面主循环 (永不返回)
+
+#endif

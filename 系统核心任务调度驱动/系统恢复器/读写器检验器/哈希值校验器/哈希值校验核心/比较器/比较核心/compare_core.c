@@ -58,7 +58,11 @@ static unsigned int compare_calc_auto(int mode, unsigned char *data, int len)
 int compare_single_block(int block_idx, unsigned char *data, int data_len, unsigned int expect_crc, int hash_mode)
 {
     unsigned int real = compare_calc_auto(hash_mode, data, data_len);
-    block_check_result_t *res = &check_result_pool[check_cnt++];
+    // 修复: 原实现 check_result_pool[check_cnt++] 无上限检查, 第 65 次调用即越界写内存。
+    // 现改为环形缓冲: 满 64 条后覆盖最旧一条。
+    int slot = check_cnt % MAX_CHECK_BLOCK;
+    if(check_cnt < MAX_CHECK_BLOCK) check_cnt++;
+    block_check_result_t *res = &check_result_pool[slot];
     res->block_idx = block_idx;
     res->expect_crc = expect_crc;
     res->real_crc = real;

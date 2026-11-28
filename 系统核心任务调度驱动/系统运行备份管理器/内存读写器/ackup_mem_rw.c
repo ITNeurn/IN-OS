@@ -71,13 +71,25 @@ int backup_mem_read(unsigned int pid, unsigned long start_vaddr, int total_len, 
  */
 int backup_mem_write(unsigned int pid, unsigned long vaddr, unsigned char *data, int len, int mode)
 {
+    if(!data || len <= 0) return 0;
     if(mode == MEM_RW_SAFE && !mem_check_vaddr_valid(pid, vaddr))
         return 0;
-    global_buf_clear();
-    int copy_len = len > GLOBAL_MEM_BUF ? GLOBAL_MEM_BUF : len;
-    for(int i=0; i<copy_len; i++)
-        global_buf[i] = data[i];
-    return mem_write_data(pid, vaddr, global_buf, copy_len);
+    // 修复: 原实现超过 16KB 的部分被静默截断。改为分批循环写完全部长度。
+    int written = 0;
+    while(written < len)
+    {
+        int chunk = len - written;
+        if(chunk > GLOBAL_MEM_BUF) chunk = GLOBAL_MEM_BUF;
+        if(mode == MEM_RW_SAFE && !mem_check_vaddr_valid(pid, vaddr + written))
+            break;
+        for(int i=0; i<chunk; i++)
+            global_buf[i] = data[written + i];
+        int n = mem_write_data(pid, vaddr + written, global_buf, chunk);
+        if(n <= 0) break;
+        written += n;
+        if(n < chunk) break;
+    }
+    return written;
 }
 
 /**

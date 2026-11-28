@@ -6,6 +6,11 @@
 #define MEM_PAGE_SIZE 4096
 #define MEM_RW_BUF_MAX 16384
 
+// 底层内核系统调用声明 (放在使用之前, 避免隐式声明)
+extern int sys_mem_read(unsigned int pid, unsigned long vaddr, unsigned char *buf, int len);
+extern int sys_mem_write(unsigned int pid, unsigned long vaddr, unsigned char *buf, int len);
+extern int sys_mem_check_perm(unsigned int pid, unsigned long vaddr);
+
 // 内存读写缓存
 static unsigned char mem_buf[MEM_RW_BUF_MAX];
 
@@ -24,6 +29,7 @@ static inline void mem_buf_clear(void)
  */
 int mem_read_page(unsigned int pid, unsigned long page_addr, unsigned char *out_page)
 {
+    if(!out_page) return 0;
     mem_buf_clear();
     // 调用内核底层内存读取接口
     int ret = sys_mem_read(pid, page_addr, mem_buf, MEM_PAGE_SIZE);
@@ -44,8 +50,9 @@ int mem_read_page(unsigned int pid, unsigned long page_addr, unsigned char *out_
  */
 int mem_read_batch_page(unsigned int pid, unsigned long start_addr, int page_count, unsigned char *out_data)
 {
-    if(page_count * MEM_PAGE_SIZE > MEM_RW_BUF_MAX)
-        return 0;
+    // 修复: 原 page_count*MEM_PAGE_SIZE 直接做 int 乘法, 大值会溢出绕过上限检查
+    if(page_count <= 0 || !out_data) return 0;
+    if(page_count > MEM_RW_BUF_MAX / MEM_PAGE_SIZE) return 0;
     mem_buf_clear();
     int total_byte = page_count * MEM_PAGE_SIZE;
     int ret = sys_mem_read(pid, start_addr, mem_buf, total_byte);
@@ -69,6 +76,7 @@ int mem_read_batch_page(unsigned int pid, unsigned long start_addr, int page_cou
  */
 int mem_write_data(unsigned int pid, unsigned long vaddr, unsigned char *data, int len)
 {
+    if(!data || len <= 0) return 0;
     mem_buf_clear();
     int copy_len = len > MEM_RW_BUF_MAX ? MEM_RW_BUF_MAX : len;
     for(int i = 0; i < copy_len; i++)
@@ -86,10 +94,5 @@ int mem_check_vaddr_valid(unsigned int pid, unsigned long vaddr)
 {
     return sys_mem_check_perm(pid, vaddr);
 }
-
-// 底层内核系统调用声明
-extern int sys_mem_read(unsigned int pid, unsigned long vaddr, unsigned char *buf, int len);
-extern int sys_mem_write(unsigned int pid, unsigned long vaddr, unsigned char *buf, int len);
-extern int sys_mem_check_perm(unsigned int pid, unsigned long vaddr);
 
 #endif

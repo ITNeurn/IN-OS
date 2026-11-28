@@ -11,6 +11,7 @@ extern int hash_record_add(unsigned int offset, unsigned int crc_val);
 #define INTERCEPT_BLOCK_MAX 4096
 static unsigned char intercept_buf[INTERCEPT_BLOCK_MAX];
 static int buf_used = 0;
+static unsigned int intercept_block_off = 0;   // 修复: 原实现记录偏移恒为 0, 多块哈希互相覆盖
 
 static inline void intercept_buf_clear(void)
 {
@@ -37,7 +38,8 @@ int intercept_write_capture(unsigned char *data, int data_len)
         if(buf_used >= INTERCEPT_BLOCK_MAX)
         {
             unsigned int crc = rw_hash_calc(intercept_buf, buf_used);
-            hash_record_add(0, crc);
+            hash_record_add(intercept_block_off, crc);     // 使用真实区块偏移
+            intercept_block_off += INTERCEPT_BLOCK_MAX;    // 下一块偏移递增
             intercept_buf_clear();
         }
     }
@@ -47,6 +49,7 @@ int intercept_write_capture(unsigned char *data, int data_len)
 // 拦截读取数据并实时校验
 int intercept_read_verify(int block_idx, unsigned char *data, int data_len, unsigned int std_crc)
 {
+    if(!data || data_len <= 0) return 0;
     intercept_buf_clear();
     int copy = data_len > INTERCEPT_BLOCK_MAX ? INTERCEPT_BLOCK_MAX : data_len;
     for(int i=0; i<copy; i++)
@@ -62,6 +65,7 @@ void intercept_flush_hash(unsigned int block_offset)
     unsigned int crc = rw_hash_calc(intercept_buf, buf_used);
     hash_record_add(block_offset, crc);
     intercept_buf_clear();
+    intercept_block_off = block_offset + INTERCEPT_BLOCK_MAX;   // 与显式偏移对齐
 }
 
 // 拦截校验总入口，读写操作前置调用

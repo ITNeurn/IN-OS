@@ -33,6 +33,12 @@ static inline void parser_clear_header(void)
  * @param out_header 输出头部解析结果
  * @return 1合法快照，0损坏/非快照文件
  */
+// 小端 32 位逐字节读取 (避免非对齐指针解引用在 AArch64 上触发异常)
+static inline unsigned int hp_rd32(const unsigned char *p)
+{
+    return (unsigned int)p[0] | ((unsigned int)p[1] << 8) |
+           ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
+}
 int hash_parser_read_header(int file_handle, snap_header_t *out_header)
 {
     parser_clear_header();
@@ -41,12 +47,12 @@ int hash_parser_read_header(int file_handle, snap_header_t *out_header)
     if(ret < sizeof(snap_header_t))
         return 0;
     // 拷贝头部字段
-    out_header->magic = *(unsigned int*)(header_buf);
-    out_header->block_count = *(unsigned int*)(header_buf + 4);
-    out_header->single_block_size = *(unsigned int*)(header_buf + 8);
-    out_header->hash_record_offset = *(unsigned int*)(header_buf + 12);
-    out_header->total_hash_offset = *(unsigned int*)(header_buf + 16);
-    out_header->data_start_offset = *(unsigned int*)(header_buf + 20);
+    out_header->magic = hp_rd32(header_buf);
+    out_header->block_count = hp_rd32(header_buf + 4);
+    out_header->single_block_size = hp_rd32(header_buf + 8);
+    out_header->hash_record_offset = hp_rd32(header_buf + 12);
+    out_header->total_hash_offset = hp_rd32(header_buf + 16);
+    out_header->data_start_offset = hp_rd32(header_buf + 20);
     // 校验魔数判断是否为合法快照
     if(out_header->magic != SNAP_MAGIC)
         return 0;

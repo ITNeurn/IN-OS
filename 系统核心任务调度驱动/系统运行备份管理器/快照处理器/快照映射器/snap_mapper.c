@@ -43,6 +43,16 @@ static inline void map_pool_reset(void)
  */
 int mapper_add_entry(unsigned long vaddr, unsigned int snap_off, unsigned int crc)
 {
+    // 修复: 同一虚拟页重复登记时原地更新, 避免映射池被重复项快速耗尽
+    for(int i=0; i<map_count; i++)
+    {
+        if(map_pool[i].valid && map_pool[i].vpage_addr == vaddr)
+        {
+            map_pool[i].snap_block_offset = snap_off;
+            map_pool[i].block_crc = crc;
+            return 1;
+        }
+    }
     if(map_count >= MAX_MAP_ENTRY)
         return 0;
     page_map_t *ent = &map_pool[map_count++];

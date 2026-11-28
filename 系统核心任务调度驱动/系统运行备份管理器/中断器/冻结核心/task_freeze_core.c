@@ -12,9 +12,18 @@
 typedef struct {
     unsigned int pid;
     unsigned long freeze_tick;
-    unsigned int timeout_ms;
+    unsigned int timeout_ticks;     // 修复: 原为 timeout_ms 却直接与 tick 比较(单位错), 统一换算成 tick
     int status;
 } freeze_ctx_t;
+
+// 不小于 1 tick 的超时换算 (1 tick = 10ms @100Hz)
+#define FREEZE_TICK_MS 10
+static inline unsigned int freeze_ms_to_ticks(unsigned int ms)
+{
+    if(ms == 0) return 0;                       // 0 表示永久冻结
+    unsigned int t = (ms + FREEZE_TICK_MS - 1) / FREEZE_TICK_MS;
+    return t ? t : 1;
+}
 
 // 最大同时冻结任务池
 #define MAX_FREEZE_TASK 32
@@ -28,7 +37,7 @@ static inline void freeze_pool_clear(void)
     {
         freeze_pool[i].pid = 0;
         freeze_pool[i].freeze_tick = 0;
-        freeze_pool[i].timeout_ms = 0;
+        freeze_pool[i].timeout_ticks = 0;
         freeze_pool[i].status = TASK_STATUS_RUNNING;
     }
 }
@@ -36,7 +45,7 @@ static inline void freeze_pool_clear(void)
 // 底层调度中断接口（内核调用）
 extern int sys_interrupt_task(unsigned int pid);
 extern int sys_resume_task(unsigned int pid);
-extern unsigned long sys_get_tick(void);
+extern unsigned long long sys_get_tick(void);
 extern int sys_task_is_running(unsigned int pid);
 
 /**
@@ -50,6 +59,7 @@ int freeze_task(unsigned int pid, unsigned int timeout)
     // 查重已冻结任务
     for(int i=0; i<freeze_cnt; i++)
         if(freeze_pool[i].pid == pid) return 0;
+    if(freeze_cnt >= MAX_FREEZE_TASK) return 0;   // 修复: 补齐冻池上限检查(原会越界写)
     if(!sys_task_is_running(pid)) return 0;
     // 发送中断阻塞任务
     if(!sys_interrupt_task(pid)) return 0;
@@ -57,7 +67,7 @@ int freeze_task(unsigned int pid, unsigned int timeout)
     freeze_ctx_t *ctx = &freeze_pool[freeze_cnt++];
     ctx->pid = pid;
     ctx->freeze_tick = sys_get_tick();
-    ctx->timeout_ms = timeout;
+    ctx->timeout_ticks = freeze_ms_to_ticks(timeout);
     ctx->status = TASK_STATUS_FROZEN;
     return 1;
 }
@@ -99,9 +109,9 @@ int freeze_check_timeout(void)
     for(int i=0; i<freeze_cnt; i++)
     {
         freeze_ctx_t *ctx = &freeze_pool[i];
-        if(ctx->timeout_ms == 0) continue;
+        if(ctx->timeout_ticks == 0) continue;
         unsigned long tick_diff = now - ctx->freeze_tick;
-        if(tick_diff >= ctx->timeout_ms)
+        if(tick_diff >= ctx->timeout_ticks)
         {
             unfreeze_task(ctx->pid);
             auto_unfreeze++;

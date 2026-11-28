@@ -22,17 +22,34 @@ typedef struct {
 // 全局缓存池
 static cache_block_t cache_pool[MAX_CACHE_BLOCK];
 static int cache_used = 0;
+// 修复: 原实现缓存只增不淘汰, 满 64 块后所有写入恒失败。加入 LRU (最近最少使用) 淘汰。
+static unsigned int cache_lru_tick = 0;
+static unsigned int cache_last_used[MAX_CACHE_BLOCK];
 
 static inline void cache_pool_clear(void)
 {
     cache_used = 0;
+    cache_lru_tick = 0;
     for(int i=0; i<MAX_CACHE_BLOCK; i++)
     {
         cache_pool[i].block_offset = 0;
         cache_pool[i].status = CACHE_STATUS_EMPTY;
+        cache_last_used[i] = 0;
         for(int j=0; j<CACHE_BLOCK_SIZE; j++)
             cache_pool[i].data[j] = 0x00;
     }
+}
+
+// 选一个可复用的块: 优先空块, 否则淘汰最久未使用的块
+static int cache_alloc_block(void)
+{
+    for(int i=0; i<cache_used; i++)
+        if(cache_pool[i].status == CACHE_STATUS_EMPTY) return i;
+    if(cache_used < MAX_CACHE_BLOCK) return cache_used++;
+    int victim = 0;
+    for(int i=1; i<cache_used; i++)
+        if(cache_last_used[i] < cache_last_used[victim]) victim = i;
+    return victim;
 }
 
 // 查找指定偏移缓存块索引
@@ -55,12 +72,12 @@ static int cache_find_block(unsigned int offset)
  */
 int cache_write(unsigned int offset, unsigned char *data, int len)
 {
+    if(!data || len <= 0) return 0;
     int idx = cache_find_block(offset);
     if(idx == -1)
     {
-        if(cache_used >= MAX_CACHE_BLOCK)
-            return 0;
-        idx = cache_used++;
+        idx = cache_alloc_block();
+        if(idx < 0) return 0;
         cache_pool[idx].block_offset = offset;
     }
     // 拷贝数据并标记脏块
@@ -68,6 +85,7 @@ int cache_write(unsigned int offset, unsigned char *data, int len)
     for(int i=0; i<copy_len; i++)
         cache_pool[idx].data[i] = data[i];
     cache_pool[idx].status = CACHE_STATUS_DIRTY;
+    cache_last_used[idx] = ++cache_lru_tick;
     return 1;
 }
 
@@ -80,9 +98,11 @@ int cache_write(unsigned int offset, unsigned char *data, int len)
  */
 int cache_read(unsigned int offset, unsigned char *out_buf, int len)
 {
+    if(!out_buf || len <= 0) return 0;
     int idx = cache_find_block(offset);
     if(idx == -1 || cache_pool[idx].status == CACHE_STATUS_EMPTY)
         return 0;
+    cache_last_used[idx] = ++cache_lru_tick;   // 读取也刷新 LRU
     int copy_len = len > CACHE_BLOCK_SIZE ? CACHE_BLOCK_SIZE : len;
     for(int i=0; i<copy_len; i++)
         out_buf[i] = cache_pool[idx].data[i];

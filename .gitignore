@@ -9,3 +9,11 @@
 # Python 缓存
 __pycache__/
 *.pyc
+
+# AArch64 移植版构建产物与测试输出
+*.o
+*.elf
+*.ppm
+*.png
+arm64/*.log
+arm64/*_out.log

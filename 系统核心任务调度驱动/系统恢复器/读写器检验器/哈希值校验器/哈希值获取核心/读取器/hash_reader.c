@@ -7,11 +7,21 @@ extern int recovery_file_open(const char *path, int mode);
 extern int recovery_file_read(unsigned int fid, unsigned int offset, unsigned char *buf, int len);
 extern void recovery_file_close(unsigned int fid);
 
-// 哈希记录单条结构（与写入端完全对齐）
+// 哈希记录单条结构（与写入端完全对齐; 与 hash_of_hash.c 共用, 宏防止重复定义）
+#ifndef HASH_RECORD_T_DEFINED
+#define HASH_RECORD_T_DEFINED 1
 typedef struct {
     unsigned int block_offset;
     unsigned int block_crc;
 } hash_record_t;
+#endif
+
+// 小端 32 位逐字节读取 (避免非对齐指针解引用在 AArch64 上触发异常)
+static inline unsigned int hr_rd32(const unsigned char *p)
+{
+    return (unsigned int)p[0] | ((unsigned int)p[1] << 8) |
+           ((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
+}
 
 // 单次读取缓存
 #define HASH_RD_BUF_MAX 1024
@@ -36,8 +46,8 @@ int hash_read_single_record(unsigned int file_id, unsigned int rec_offset, hash_
     int ret = recovery_file_read(file_id, rec_offset, rd_buf, sizeof(hash_record_t));
     if(ret != sizeof(hash_record_t))
         return 0;
-    out_rec->block_offset = *(unsigned int*)(rd_buf);
-    out_rec->block_crc = *(unsigned int*)(rd_buf + 4);
+    out_rec->block_offset = hr_rd32(rd_buf);
+    out_rec->block_crc = hr_rd32(rd_buf + 4);
     return 1;
 }
 
@@ -60,8 +70,8 @@ int hash_read_batch_record(unsigned int file_id, unsigned int base_off, int rec_
     for(int i=0; i<read_cnt; i++)
     {
         unsigned char *p = rd_buf + i * sizeof(hash_record_t);
-        out_rec_arr[i].block_offset = *(unsigned int*)(p);
-        out_rec_arr[i].block_crc = *(unsigned int*)(p + 4);
+        out_rec_arr[i].block_offset = hr_rd32(p);
+        out_rec_arr[i].block_crc = hr_rd32(p + 4);
     }
     return read_cnt;
 }
@@ -78,7 +88,7 @@ unsigned int hash_read_global_hash(unsigned int file_id, unsigned int hash_store
     int ret = recovery_file_read(file_id, hash_store_offset, rd_buf, 4);
     if(ret != 4)
         return 0;
-    return *(unsigned int*)rd_buf;
+    return hr_rd32(rd_buf);
 }
 
 #endif

@@ -42,6 +42,40 @@ QEMU 快速体验：
 qemu-system-x86_64 -drive file=uefi_boot.img,format=raw
 ```
 
+## AArch64 移植版
+
+`arm64/` 是面向 AArch64（QEMU `virt` / cortex-a72）的独立移植版，不影响上面的 x86 内核。
+已实现：PL011 串口、GICv2 中断、CNTP 100Hz 定时器、ramfb 图形桌面、16px 中文字库渲染、中文命令终端、任务调度与故障注入、快照/哈希/恢复主链。
+
+### 构建与运行
+
+需要 LLVM/NDK clang、QEMU（`qemu-system-aarch64`）与 PowerShell：
+
+```powershell
+cd arm64
+powershell -File build_arm64.ps1    # 编译 + 启动 QEMU
+powershell -File run_gui.ps1        # 图形桌面像素校验
+```
+
+进入串口终端后可输入中文命令（也支持拼音/英文别名）：
+
+```
+帮助 / 关于 / 统计 / 任务 / 启动UI / 备份自检 / 容错压测 / 退出
+```
+
+### 自动化测试
+
+| 脚本 | 覆盖内容 | 结果 |
+|---|---|---|
+| `run_gui.ps1` | 图形桌面 5 点像素断言 | 5/5 |
+| `fault_test.ps1` | 运行中剔除/卡死模块、recover 回收 | 7/7 |
+| `core_test.ps1` | 快照/校验/恢复/冻结/缓存/调度主链 | 38/38 |
+| `tolerance_test.ps1` | 内存损坏恢复、快照位翻转、看门狗、池耗尽、冻结风暴 | 13/13（支持 `-Rounds 200` 耐久） |
+
+### 文档
+
+- [驱动开发指南](docs/驱动开发指南.md) — HAL 契约、移植步骤、中断/显示驱动、调试与验收清单
+
 ## 许可证
 
 [MIT](LICENSE)
