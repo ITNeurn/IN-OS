@@ -25,6 +25,7 @@
 | **每任务页表 + ASID + 协作式切换** | ✅ | 3 个任务按 ASID 1/2/3 轮转，退出后回到 EL1 终端 |
 | **X86→ARM 翻译层（L1+L2）** | ✅ | `翻译运行`：流水线端到端贯通，产物注入 EL0 执行（SPSR.M=0 证明） |
 | **文件资源管理器（中文界面 + 右上角终端入口）** | ✅ | 图形桌面弹出覆盖层：枚举 RAM 盘文件、打开/关闭实测，默认隐藏不破坏既有 5 点像素断言 |
+| **开机动画（ramfb + fw_cfg 外部帧）** | ✅ | `frames.bin` 243 帧 340×736@15fps 竖向居中播放；串口输入即刻跳过 |
 
 ---
 
@@ -138,6 +139,10 @@ arm64/
 ```powershell
 cd arm64
 
+# 生成开机动画帧数据 (源视频 -> 256色 RLE frames.bin)
+# 分辨率必须与 gui.c 的 BA_W/BA_H 一致 (当前 340x736 竖屏)
+python ..\extract_frames.py --video "C:\Users\PC\Desktop\ARM开机动画.mp4" --out frames.bin --w 340 --h 736 --fps 15
+
 # 编译 + 启动 QEMU（串口喂命令，输出 qemu_out.log）
 powershell -File build_arm64.ps1
 
@@ -152,6 +157,10 @@ powershell -File tolerance_test.ps1
 ```
 
 > 所有 `.ps1` **刻意写成纯 ASCII**：PowerShell 5.1 读取无 BOM 的 UTF-8 脚本时会按 GBK 解码，中文字符串会破坏脚本解析。
+>
+> 开机动画：`frames.bin` 属构建资产（`.gitignore` 已排除），由上面的 `extract_frames.py` 生成。各脚本检测到它才追加
+> `-fw_cfg name=opt/in-os/frames,file=frames.bin`；缺失时内核静默跳过动画，启动照常。播放期间串口任一字节到达即提前结束，
+> 字符留给 CLI，因此自动化测试不会被 16 秒动画拖慢。
 
 ---
 

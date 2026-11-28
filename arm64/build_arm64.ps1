@@ -10,6 +10,9 @@ $CCFLAGS = @("--target=aarch64-none-elf","-ffreestanding","-nostdlib","-nostdinc
              "-mcpu=cortex-a72","-mgeneral-regs-only","-Wall","-Wextra","-c")
 
 Set-Location $ROOT
+# boot animation frames (extract_frames.py output); only load when present, kernel skips if absent
+$fwArgs = @()
+if (Test-Path (Join-Path $ROOT "frames.bin")) { $fwArgs = @("-fw_cfg","name=opt/in-os/frames,file=frames.bin") }
 $objects = @()
 function C($src) {
     $o = [System.IO.Path]::GetFileNameWithoutExtension($src) + ".o"
@@ -35,11 +38,11 @@ $cmd = Join-Path $ROOT "cmd.txt"
 foreach ($f in @($log,$err)) { if (Test-Path $f) { Remove-Item $f } }
 $port = 4555
 $p = Start-Process -FilePath $QEMU `
-    -ArgumentList @("-M","virt","-cpu","cortex-a72","-m","256","-kernel","kernel.elf","-display","none",
+    -ArgumentList (@("-M","virt","-cpu","cortex-a72","-m","256","-kernel","kernel.elf","-display","none",
                     "-device","ramfb",
                     "-monitor","none",
                     "-chardev","socket,id=ser,host=127.0.0.1,port=$port,server=on,wait=on",
-                    "-serial","chardev:ser") `
+                    "-serial","chardev:ser") + $fwArgs) `
     -RedirectStandardError $err -PassThru -WindowStyle Hidden
 
 $client = New-Object System.Net.Sockets.TcpClient

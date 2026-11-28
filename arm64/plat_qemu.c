@@ -27,6 +27,11 @@ int plat_getc(void) {
     return (int)(UART_DR & 0xFF);
 }
 
+// 非消费探测: 接收 FIFO 有数据返回 1 (不取走, 供开机动画提前跳过)
+int plat_rx_pending(void) {
+    return (UART_FR & FR_RXFE) ? 0 : 1;
+}
+
 uint64_t plat_tick_ms(void) {
     return (mrs_cntpct() * 1000ull) / g_timer_freq;
 }

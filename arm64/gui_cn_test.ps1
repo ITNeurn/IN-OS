@@ -7,6 +7,9 @@ $ErrorActionPreference = "Stop"
 $ROOT = $PSScriptRoot
 $QEMU = "C:\Program Files\qemu\qemu-system-aarch64.exe"
 Set-Location $ROOT
+# boot animation frames (extract_frames.py output); only load when present, kernel skips if absent
+$fwArgs = @()
+if (Test-Path (Join-Path $ROOT "frames.bin")) { $fwArgs = @("-fw_cfg","name=opt/in-os/frames,file=frames.bin") }
 $ppm = Join-Path $env:USERPROFILE "fb_cn.ppm"
 $err = Join-Path $ROOT "qemu_cn_err.log"
 $cmdFile = Join-Path $ROOT "gui_cn_cmds.txt"
@@ -17,11 +20,11 @@ Start-Sleep -Milliseconds 500
 $sport = 4565; $mport = 4566
 Write-Host "[1/4] launch QEMU"
 $p = Start-Process -FilePath $QEMU `
-    -ArgumentList @("-M","virt","-cpu","cortex-a72","-m","256","-kernel","kernel.elf",
+    -ArgumentList (@("-M","virt","-cpu","cortex-a72","-m","256","-kernel","kernel.elf",
                     "-display","none","-vga","none","-device","ramfb",
                     "-chardev","socket,id=ser,host=127.0.0.1,port=$sport,server=on,wait=on",
                     "-serial","chardev:ser",
-                    "-monitor","tcp:127.0.0.1:$mport,server,nowait") `
+                    "-monitor","tcp:127.0.0.1:$mport,server,nowait") + $fwArgs) `
     -RedirectStandardError $err -PassThru -WindowStyle Hidden
 
 $sc = New-Object System.Net.Sockets.TcpClient

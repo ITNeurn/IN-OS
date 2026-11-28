@@ -34,18 +34,22 @@ static int fw_dma_op(uint16_t sel, int is_write, void *buf, uint32_t len) {
     return (be32(desc.control) & FW_ERROR) ? -1 : 0;
 }
 
-static uint16_t fw_find(const char *name) {
+static uint16_t fw_find_sz(const char *name, uint32_t *out_size) {
     static unsigned char dirbuf[8192];
     if (fw_dma_op(0x0019, 0, dirbuf, sizeof(dirbuf)) < 0) return 0;
     uint32_t count = be32(*(volatile uint32_t*)dirbuf);
     unsigned char *p = dirbuf + 4;
     for (uint32_t i = 0; i < count && p + 64 <= dirbuf + sizeof(dirbuf); i++) {
         uint16_t sel = be16(*(volatile uint16_t*)(p + 4));
-        if (kstrcmp((char*)(p + 8), name) == 0) return sel;
+        if (kstrcmp((char*)(p + 8), name) == 0) {
+            if (out_size) *out_size = be32(*(volatile uint32_t*)p);   // 目录项前 4 字节 = 文件长度 BE32
+            return sel;
+        }
         p += 64;
     }
     return 0;
 }
+static uint16_t fw_find(const char *name) { return fw_find_sz(name, 0); }
 
 // ====================== ramfb 帧缓冲 ======================
 #define FB_PHYS   0x44000000ull     // guest RAM 中 (恒等映射, 无 MMU)
@@ -254,6 +258,111 @@ static void vgprintf(int attr,const char*fmt,__builtin_va_list ap){
 }
 static void gprintfa(int attr,const char*fmt,...){__builtin_va_list ap;__builtin_va_start(ap,fmt);vgprintf(attr,fmt,ap);__builtin_va_end(ap);}
 #define gprintf(...) gprintfa(0,__VA_ARGS__)
+
+// ====================== 开机动画 (ramfb; 帧数据经 QEMU fw_cfg 外部加载) ======================
+// frames.bin 由 extract_frames.py 生成, 布局与 x86 bootanim.h 完全一致:
+//   0..767  256 色调色板 (每色 3 字节 RGB)
+//   768     帧数 uint32 LE
+//   772..   帧偏移表 uint32 LE[n] (相对帧数据区起点 772+4n)
+//   帧数据  PackBits RLE: c<128 -> c+1 字面; c>128 -> 257-c 次重复; c=128 nop
+// 分辨率必须与生成参数一致 (340x736 竖屏), 按屏幕整数倍放大居中。
+// QEMU 参数: -fw_cfg name=opt/in-os/frames,file=frames.bin (缺失则静默跳过, 不影响启动)
+// 串口任一字节到达即提前结束 (字符保留给 CLI), 自动化测试不会被 16 秒动画拖住。
+#define BA_W 340
+#define BA_H 736
+#define BA_PIX (BA_W * BA_H)
+#define BA_FPS 15
+#define BA_MAX_BYTES (4u * 1024u * 1024u)
+
+static uint8_t  ba_fb[BA_PIX];
+static uint32_t ba_pal[256];
+static uint8_t  ba_raw[BA_MAX_BYTES] __attribute__((aligned(8)));
+
+static void ba_putrun(volatile uint8_t *p, uint32_t cc, int sf) {
+    if (g_bppb == 4) { for (int k = 0; k < sf; k++) *(volatile uint32_t *)(p + (uint32_t)k * 4) = cc; }
+    else { for (int k = 0; k < sf; k++) p[k] = (uint8_t)cc; }
+}
+
+void gui_bootanim_play(void) {
+    if (ramfb_init() != 0) return;
+    g_fb = (volatile uint8_t*)(uintptr_t)FB_PHYS;
+    g_fb_w = FB_W; g_fb_h = FB_H; g_pitch = FB_STRIDE; g_bppb = 4; g_swaprb = 0;
+    kmemset((void*)g_fb, 0, (uint64_t)g_pitch * g_fb_h);
+
+    uint32_t flen = 0;
+    uint16_t key = fw_find_sz("opt/in-os/frames", &flen);
+    if (!key) { kprintf("[bootanim] no fw_cfg opt/in-os/frames, skipped\n"); return; }
+    if (flen < 800u || flen > BA_MAX_BYTES) { kprintf("[bootanim] bad size %u, skipped\n", flen); return; }
+    if (fw_dma_op(key, 0, ba_raw, flen) < 0) { kprintf("[bootanim] dma read failed\n"); return; }
+
+    const uint8_t *f = ba_raw;
+    uint32_t n = (uint32_t)f[768] | ((uint32_t)f[769] << 8) |
+                 ((uint32_t)f[770] << 16) | ((uint32_t)f[771] << 24);
+    if (n < 1 || n > 10000) { kprintf("[bootanim] bad frame count %u\n", n); return; }
+    uint32_t dstart = 772u + 4u * n;
+    if (dstart >= flen) return;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t o = (uint32_t)f[772+i*4] | ((uint32_t)f[773+i*4] << 8) |
+                     ((uint32_t)f[774+i*4] << 16) | ((uint32_t)f[775+i*4] << 24);
+        if (o >= flen - dstart) return;
+    }
+    kprintf("[bootanim] %u frames, %u bytes, %ux%u @%dfps\n",
+            n, flen, (uint32_t)BA_W, (uint32_t)BA_H, BA_FPS);
+
+    for (int i = 0; i < 256; i++)
+        ba_pal[i] = fb_map(((uint32_t)f[i*3] << 16) | ((uint32_t)f[i*3+1] << 8) | f[i*3+2]);
+
+    int sf = (int)g_fb_w / BA_W;
+    int t  = (int)g_fb_h / BA_H;
+    if (t < sf) sf = t;
+    if (sf < 1) sf = 1;
+    int ox = ((int)g_fb_w - BA_W * sf) / 2;
+    int oy = ((int)g_fb_h - BA_H * sf) / 2;
+    if (ox < 0) ox = 0;
+    if (oy < 0) oy = 0;
+
+    fb_fill(0, 0, (int)g_fb_w - 1, (int)g_fb_h - 1, 0);
+    uint64_t start = plat_tick_ms();
+    uint32_t shown = 0;
+    for (uint32_t fr = 0; fr < n; fr++) {
+        if (plat_rx_pending()) break;   // 串口有输入: 立即跳过, 字符留给 CLI
+        uint64_t due = start + (uint64_t)fr * 1000u / BA_FPS;
+        uint64_t now = plat_tick_ms();
+        if (now < due) { while (plat_tick_ms() < due) { __asm__ volatile("yield"); } }
+
+        uint32_t off = (uint32_t)f[772+fr*4] | ((uint32_t)f[773+fr*4] << 8) |
+                       ((uint32_t)f[774+fr*4] << 16) | ((uint32_t)f[775+fr*4] << 24);
+        uint32_t end = (fr + 1 < n)
+            ? ((uint32_t)f[772+(fr+1)*4] | ((uint32_t)f[773+(fr+1)*4] << 8) |
+               ((uint32_t)f[774+(fr+1)*4] << 16) | ((uint32_t)f[775+(fr+1)*4] << 24))
+            : (flen - dstart);
+        const uint8_t *sp = f + dstart + off;
+        const uint8_t *se = f + dstart + end;
+        int di = 0;
+        while (sp < se && di < BA_PIX) {
+            uint8_t c = *sp++;
+            if (c < 128) {
+                int cnt = c + 1;
+                while (cnt-- > 0 && di < BA_PIX && sp < se) ba_fb[di++] = *sp++;
+            } else if (c > 128) {
+                int cnt = 257 - c;
+                uint8_t v = *sp++;
+                while (cnt-- > 0 && di < BA_PIX) ba_fb[di++] = v;
+            }
+        }
+        for (int y = 0; y < BA_H; y++) {
+            int sy = oy + y * sf;
+            const uint8_t *row = ba_fb + y * BA_W;
+            for (int ry = 0; ry < sf; ry++) {
+                volatile uint8_t *p = g_fb + (uint32_t)(sy + ry) * g_pitch + (uint32_t)ox * g_bppb;
+                for (int x = 0; x < BA_W; x++) { ba_putrun(p, ba_pal[row[x]], sf); p += (uint32_t)sf * g_bppb; }
+            }
+        }
+        shown++;
+    }
+    fb_fill(0, 0, (int)g_fb_w - 1, (int)g_fb_h - 1, 0);
+    kprintf("[bootanim] done, %u frames shown\n", shown);
+}
 
 // ====================== 桌面 / 监控窗 ======================
 static void draw_window(int x,int y,int w,int h,const char*title){

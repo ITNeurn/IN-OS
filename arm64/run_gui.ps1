@@ -7,6 +7,9 @@ $ErrorActionPreference = "Stop"
 $ROOT = $PSScriptRoot
 $QEMU = "C:\Program Files\qemu\qemu-system-aarch64.exe"
 Set-Location $ROOT
+# boot animation frames (extract_frames.py output); only load when present, kernel skips if absent
+$fwArgs = @()
+if (Test-Path (Join-Path $ROOT "frames.bin")) { $fwArgs = @("-fw_cfg","name=opt/in-os/frames,file=frames.bin") }
 $ppm = Join-Path $env:USERPROFILE "fb.ppm"
 $err = Join-Path $ROOT "qemu_gui_err.log"
 foreach ($f in @($ppm,$err)) { if (Test-Path $f) { Remove-Item $f } }
@@ -16,11 +19,11 @@ Start-Sleep -Milliseconds 500
 $sport = 4555; $mport = 4556
 Write-Host "[1/3] launch QEMU (ramfb + serial/monitor TCP)"
 $p = Start-Process -FilePath $QEMU `
-    -ArgumentList @("-M","virt","-cpu","cortex-a72","-m","256","-kernel","kernel.elf",
+    -ArgumentList (@("-M","virt","-cpu","cortex-a72","-m","256","-kernel","kernel.elf",
                     "-display","none","-vga","none","-device","ramfb",
                     "-chardev","socket,id=ser,host=127.0.0.1,port=$sport,server=on,wait=on",
                     "-serial","chardev:ser",
-                    "-monitor","tcp:127.0.0.1:$mport,server,nowait") `
+                    "-monitor","tcp:127.0.0.1:$mport,server,nowait") + $fwArgs) `
     -RedirectStandardError $err -PassThru -WindowStyle Hidden
 
 # connect serial (wait=on), drain boot log, send "ui" to enter GUI

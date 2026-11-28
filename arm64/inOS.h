@@ -15,6 +15,7 @@ typedef unsigned long      uintptr_t;
 void     plat_init(void);
 void     plat_putc(char c);
 int      plat_getc(void);          // 非阻塞轮询: 返回 ASCII, 无数据返回 -1
+int      plat_rx_pending(void);    // 非消费探测: 接收 FIFO 有数据返回 1 (开机动画跳过用)
 uint64_t plat_tick_ms(void);       // 上电以来毫秒数 (ARM Generic Timer)
 uint64_t plat_freq(void);          // Generic Timer 频率 (Hz)
 void     plat_halt(void);
@@ -137,5 +138,6 @@ void cli_main(void);   // 进入交互式终端循环 (永不返回)
 
 // ---- GUI (gui.c) ----
 void gui_main(void);   // 帧缓冲图形桌面主循环 (永不返回)
+void gui_bootanim_play(void);   // 开机动画 (ramfb + fw_cfg 外部帧数据; 缺失则跳过)
 
 #endif

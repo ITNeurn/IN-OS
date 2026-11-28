@@ -12,6 +12,9 @@ $ErrorActionPreference = "Stop"
 $ROOT  = $PSScriptRoot
 $QEMU  = "C:\Program Files\qemu\qemu-system-aarch64.exe"
 Set-Location $ROOT
+# boot animation frames (extract_frames.py output); only load when present, kernel skips if absent
+$fwArgs = @()
+if (Test-Path (Join-Path $ROOT "frames.bin")) { $fwArgs = @("-fw_cfg","name=opt/in-os/frames,file=frames.bin") }
 $err = Join-Path $ROOT "qemu_tol_err.log"
 if (Test-Path $err) { Remove-Item $err }
 Get-Process qemu-system-aarch64 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -20,10 +23,10 @@ Start-Sleep -Milliseconds 500
 $port = 4595
 Write-Host "[1/3] launch QEMU"
 $p = Start-Process -FilePath $QEMU `
-    -ArgumentList @("-M","virt","-cpu","cortex-a72","-m","256","-kernel","kernel.elf",
+    -ArgumentList (@("-M","virt","-cpu","cortex-a72","-m","256","-kernel","kernel.elf",
                     "-display","none","-monitor","none",
                     "-chardev","socket,id=ser,host=127.0.0.1,port=$port,server=on,wait=on",
-                    "-serial","chardev:ser") `
+                    "-serial","chardev:ser") + $fwArgs) `
     -RedirectStandardError $err -PassThru -WindowStyle Hidden
 
 $sc = New-Object System.Net.Sockets.TcpClient

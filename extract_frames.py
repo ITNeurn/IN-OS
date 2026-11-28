@@ -1,14 +1,28 @@
-# extract_frames.py - 从 MP4 提取帧，转为 VGA 320x200 256色 + RLE 压缩
+# extract_frames.py - 从 MP4 提取帧，转为 256 色 + RLE 压缩 (frames.bin)
 # 使用固定调色板 (6x6x6 色彩立方体 216色 + 40灰度 = 256色)，无需 sklearn
+# 用法:
+#   python extract_frames.py                       # 默认: x86 UEFI 路径 320x200@15fps
+#   python extract_frames.py --video X.mp4 --out arm64/frames.bin --w 340 --h 736 --fps 15
+# 注意: 分辨率必须与内核播放端硬编码一致 (x86 bootanim.h: 320x200; arm64 gui.c: BA_W/BA_H)
+import argparse
 import cv2
 import numpy as np
 import struct
 import os
 
-VIDEO = r'C:\Users\PC\Desktop\IN OS开机动画.mp4'
-OUT_DIR = r'C:\Users\PC\Desktop\根目录'
-TARGET_FPS = 15
-TARGET_W, TARGET_H = 320, 200
+ap = argparse.ArgumentParser()
+ap.add_argument('--video', default=r'C:\Users\PC\Desktop\IN OS开机动画.mp4')
+ap.add_argument('--out', default=r'C:\Users\PC\Desktop\根目录\frames.bin')
+ap.add_argument('--w', type=int, default=320)
+ap.add_argument('--h', type=int, default=200)
+ap.add_argument('--fps', type=float, default=15.0)
+args = ap.parse_args()
+
+VIDEO = args.video
+OUT_PATH = args.out
+OUT_DIR = os.path.dirname(OUT_PATH) or '.'
+TARGET_FPS = args.fps
+TARGET_W, TARGET_H = args.w, args.h
 
 print('=== 提取视频帧 ===')
 cap = cv2.VideoCapture(VIDEO)
@@ -151,7 +165,7 @@ frame_offsets_abs = [off for off in frame_offsets]  # 已经是相对值
 
 index_bytes = struct.pack('<I', num_frames) + struct.pack(f'<{num_frames}I', *frame_offsets_abs)
 
-out_path = os.path.join(OUT_DIR, 'frames.bin')
+out_path = os.path.join(OUT_DIR, os.path.basename(OUT_PATH))
 with open(out_path, 'wb') as f:
     f.write(palette_bytes)
     f.write(index_bytes)

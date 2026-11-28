@@ -63,6 +63,10 @@ void kernel_main(void) {
     kprintf("[boot] 500ms wall: kernel_tick=%lu irq_count=%lu (expect tick~50 @100Hz)\n",
             (unsigned long)sys_get_tick(), (unsigned long)plat_irq_count());
 
+    // 开机动画: ramfb + QEMU fw_cfg 外部帧数据 (-fw_cfg name=opt/in-os/frames,file=frames.bin)
+    // 缺失则静默跳过; 串口有输入会提前结束, 不影响自动化测试。
+    gui_bootanim_play();
+
     // P3.5: 启动先进入中文命令终端 (串口); 输入「启动UI」再进入 ramfb 图形桌面 (gui_main)
     cli_main();   // 永不返回: 中文命令终端; 「启动UI」进 GUI, 「退出」返回终端
     plat_halt();
