@@ -27,6 +27,12 @@ unsigned long irq_save(void);          // 关 IRQ 返回旧 DAIF (临界区)
 void     irq_restore(unsigned long flags);
 uint64_t plat_irq_count(void);         // 定时器 ISR 已触发次数 (诊断)
 
+// ---- MMU (mmu.c, M1: 恒等映射; 虚拟地址 = 物理地址) ----
+void        mmu_init(void);            // 建立页表并开启 MMU/D-Cache/I-Cache
+int         mmu_enabled(void);         // SCTLR_EL1.M
+uint64_t    mmu_read_sctlr(void);
+const char *mmu_region_name(int idx);  // 0..3 区域描述
+
 // 调度器 tick 钩子: 定时器 ISR 作为唯一 tick 入口调用 (主循环不得再调 tick_advance)
 extern void (*g_sched_tick_hook)(void);
 void sched_install_tick_hook(void (*fn)(void));

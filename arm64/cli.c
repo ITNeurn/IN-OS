@@ -61,6 +61,7 @@ static void cn_help(void) {
     kprintf("  剔除 <槽位> / 卡死 <槽位>   故障注入: 运行中剔除模块 / 模拟死锁 (kill/hang)\n");
     kprintf("  备份自检        快照/校验/恢复/冻结/缓存 全链路自检 (selftest/cftest)\n");
     kprintf("  容错压测 [轮数] 损坏/位翻转/批量故障/看门狗/池耗尽/冻结风暴 (stress/yace)\n");
+    kprintf("  内存            查看 MMU 状态与恒等映射区域 (mmu/paging)\n");
     kprintf("  重启 / 关机\n");
     kprintf("提示: 不会打中文可直接敲拼音/英文, 如 bangzhu、help、su;\n");
     kprintf("      也可输入英文后回车直接执行 (命令名支持中英双语别名)。\n");
@@ -119,6 +120,16 @@ static void cli_exec(char *args[], int argc) {
     if (cmd_is(cmd, "帮助", AL_HELP))  { cn_help(); return; }
     if (cmd_is(cmd, "关于", AL_ABOUT)) { cn_about(); return; }
     if (cmd_is(cmd, "统计", AL_STAT))  { cn_stat(); return; }
+    if (cmd_is(cmd, "内存", AL_MMU)) {
+        uint64_t sctlr = mmu_read_sctlr();
+        kprintf("MMU: %s  SCTLR_EL1=0x%lx (M=%lu C=%lu I=%lu)\n",
+                mmu_enabled() ? "已开启(恒等映射)" : "关闭",
+                (unsigned long)sctlr,
+                (unsigned long)(sctlr & 1), (unsigned long)((sctlr >> 2) & 1),
+                (unsigned long)((sctlr >> 12) & 1));
+        for (int i = 0; i < 4; i++) kprintf("  L1[%d] %s\n", i, mmu_region_name(i));
+        return;
+    }
     if (cmd_is(cmd, "任务", AL_TASKS)) { cn_tasks(); return; }
     if (cmd_is(cmd, "时间", AL_TIME))  {
         kprintf("墙钟=%lu ms  内核节拍=%lu  中断次数=%lu\n",

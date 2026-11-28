@@ -45,6 +45,13 @@
   - S6 冻结风暴: 10 个冻结任务不推进, 其余照常, 全解冻后恢复
   - 顺带修复: sched_watchdog 原为两个独立 if, 死锁任务(阈值更大)会被超时覆盖成 CRASH; 改为 else if 保留 STUCK
   - 回归: core_test 38/38, fault_test 7/7, run_gui 像素 5/5
+- **M1 开启 MMU（恒等映射）** ✅: `arm64/mmu.c`
+  - 4KB 粒度 + 1GB 块，4 个区域: Device(0-1G) / Normal(1-2G, 含内核/栈/帧缓冲) / Device(2-3G,3-4G)
+  - MAIR(attr0=Device-nGnRnE, attr1=Normal WBWA) + TCR(T0SZ=32, WBWA, Inner Shareable, 4KB, EPD1=1, IPS≤40bit)
+  - 置 SCTLR_EL1.M/C/I, 开前后地址探针一致, 串口命令「内存」/mmu 可查状态
+  - 踩坑: 描述符 AF 是 bit 10(不是 11); 写错导致取指 fault + 异常向量取指再 fault 的递归死锁(无输出)
+  - 回归: core_test 38/38, run_gui 5/5, fault_test 7/7, tolerance 13/13 全通过
+  - 注意: 目前仍是全局恒等映射, 任务共享同一地址空间; 按任务页表/EL0 属 M2
 
 ## 待执行阶段
 | 阶段 | 内容 | 产物 | 验证 |

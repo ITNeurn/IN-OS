@@ -35,6 +35,7 @@ static const char *const AL_KILL[]   = {"kill","crash","tichu",0};      // 剔�
 static const char *const AL_HANG[]   = {"hang","stuck","kasi",0};       // 卡死 (故障注入: 死锁)
 static const char *const AL_SELFTEST[] = {"selftest","cftest","beifenzijian",0};  // 备份自检
 static const char *const AL_STRESS[] = {"stress","yace","rongcuo",0};            // 容错压测
+static const char *const AL_MMU[] = {"mmu","paging","neicun",0};                 // MMU 状态
 static const char *const AL_AUTO[]   = {"auto","zidong",0};
 static const char *const AL_STOP[]   = {"stop","tingzhi",0};
 static const char *const AL_INIT[]   = {"init","chushihua",0};

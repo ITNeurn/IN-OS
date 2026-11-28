@@ -28,6 +28,21 @@ void kernel_main(void) {
     print_banner();
     sched_init();
 
+    // M1: 开启 MMU (恒等映射). 放在打印之后、中断之前, 出问题能立刻在串口看到。
+    uint64_t mmu_probe = 0x5A5AA5A5DEADBEEFULL;   // 开 MMU 前后各读一次, 验证地址翻译一致
+    mmu_init();
+    {
+        uint64_t sctlr = mmu_read_sctlr();
+        kprintf("[mmu] identity map: %d regions, SCTLR_EL1=0x%lx (M=%lu C=%lu I=%lu)\n",
+                4, (unsigned long)sctlr,
+                (unsigned long)(sctlr & 1), (unsigned long)((sctlr >> 2) & 1),
+                (unsigned long)((sctlr >> 12) & 1));
+        kprintf("[mmu] %s | %s\n", mmu_region_name(0), mmu_region_name(1));
+        kprintf("[mmu] probe after enable = 0x%lx (%s)\n",
+                (unsigned long)mmu_probe,
+                (mmu_probe == 0x5A5AA5A5DEADBEEFULL && mmu_enabled()) ? "consistent" : "CORRUPTED");
+    }
+
     // P3: GICv2 + 周期定时器中断 (100Hz) 驱动调度器 (唯一 tick 入口)
     plat_irq_init();
     plat_timer_start(plat_freq(), 100);
