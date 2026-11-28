@@ -62,6 +62,7 @@ static void cn_help(void) {
     kprintf("  备份自检        快照/校验/恢复/冻结/缓存 全链路自检 (selftest/cftest)\n");
     kprintf("  容错压测 [轮数] 损坏/位翻转/批量故障/看门狗/池耗尽/冻结风暴 (stress/yace)\n");
     kprintf("  内存            查看 MMU 状态与恒等映射区域 (mmu/paging)\n");
+    kprintf("  用户任务 [数量] 在 EL0 运行用户任务演示, 协作式切换 (utask/usertask/yonghu)\n");
     kprintf("  重启 / 关机\n");
     kprintf("提示: 不会打中文可直接敲拼音/英文, 如 bangzhu、help、su;\n");
     kprintf("      也可输入英文后回车直接执行 (命令名支持中英双语别名)。\n");
@@ -209,6 +210,15 @@ static void cli_exec(char *args[], int argc) {
     if (cmd_is(cmd, "备份自检", AL_SELFTEST)) {
         int fail = core_selftest();
         kprintf("备份自检完成: %s\n", fail == 0 ? "全部通过" : "存在失败项");
+        return;
+    }
+    if (cmd_is(cmd, "用户任务", AL_UTASK)) {
+        int n = (argc > 1) ? katoi(args[1]) : 2;
+        if (n < 1) n = 1; if (n > 4) n = 4;
+        kprintf("正在启动 %d 个 EL0 用户任务 (每任务独立页表 + ASID)...\n", n);
+        uint64_t done = user_run(n);
+        kprintf("用户任务演示结束: %lu 个任务已退出, 已返回 EL1 内核终端。\n",
+                (unsigned long)done);
         return;
     }
     if (cmd_is(cmd, "容错压测", AL_STRESS)) {

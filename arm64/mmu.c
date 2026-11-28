@@ -47,6 +47,12 @@ const char *mmu_region_name(int idx)
     return (idx >= 0 && idx < 4) ? g_region_desc[idx] : "?";
 }
 
+// 供用户任务页表复制: 内核 L1 对用户态只读暴露
+const uint64_t *mmu_l1_table(void)
+{
+    return l1_table;
+}
+
 void mmu_init(void)
 {
     // ---- 1. 只填 4 个块描述符，其余保持 0（无效项，由 BSS 清零保证）----

@@ -16,7 +16,7 @@ vectors:
     .p2align 7; b irq_handler_asm   // 0x280 Current EL, SP_ELx: IRQ   <-- 我们运行在这
     .p2align 7; b exc_handler_asm   // 0x300 Current EL, SP_ELx: FIQ
     .p2align 7; b exc_handler_asm   // 0x380 Current EL, SP_ELx: SError
-    .p2align 7; b exc_handler_asm   // 0x400 Lower EL, AArch64: Synchronous
+    .p2align 7; b svc_handler_asm   // 0x400 Lower EL, AArch64: Synchronous (M2: svc 系统调用)
     .p2align 7; b irq_handler_asm   // 0x480 Lower EL, AArch64: IRQ
     .p2align 7; b exc_handler_asm   // 0x500 Lower EL, AArch64: FIQ
     .p2align 7; b exc_handler_asm   // 0x580 Lower EL, AArch64: SError

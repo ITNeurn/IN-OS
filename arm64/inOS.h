@@ -32,6 +32,10 @@ void        mmu_init(void);            // 建立页表并开启 MMU/D-Cache/I-Ca
 int         mmu_enabled(void);         // SCTLR_EL1.M
 uint64_t    mmu_read_sctlr(void);
 const char *mmu_region_name(int idx);  // 0..3 区域描述
+const uint64_t *mmu_l1_table(void);    // 内核一级页表 (用户任务页表以其为副本)
+
+// ---- 用户任务 (user.c / user_asm.S, M2: EL0 + svc + 协作式切换) ----
+uint64_t    user_run(int count);       // 启动 count 个 EL0 用户任务, 全部退出后返回
 
 // 调度器 tick 钩子: 定时器 ISR 作为唯一 tick 入口调用 (主循环不得再调 tick_advance)
 extern void (*g_sched_tick_hook)(void);

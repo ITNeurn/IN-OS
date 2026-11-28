@@ -8,6 +8,7 @@ SECTIONS {
     .text : {
         *(.text.boot)
         *(.text*)
+        *(.usertext*)        /* M2: EL0 用户程序 (启动时复制到用户代码页) */
     }
     .rodata : ALIGN(16) { *(.rodata*) }
     .data   : ALIGN(16) { *(.data*) }
