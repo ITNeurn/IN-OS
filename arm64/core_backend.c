@@ -50,7 +50,7 @@ int sys_resume_task(unsigned int pid)     { return sched_resume(pid); }
 
 //===================== 真实 RAM 盘 =====================
 // 以路径为键持久保存: 关闭后再打开内容仍在, 快照才能"写盘->校验->恢复"闭环。
-#define CORE_FS_MAX      2
+#define CORE_FS_MAX      8          // 槽位数: 容纳快照(snap0/ft1) + 文件管理器预置文件 + 用户文件
 #define CORE_FS_NAME     32
 #define CORE_FS_SIZE     262144     // 每个文件 256KB (足够 64 个 4KB 快照块)
 
@@ -129,6 +129,34 @@ int fs_file_get_size(unsigned int fid)
     int i = (int)fid - 1;
     if (i < 0 || i >= CORE_FS_MAX || !g_files[i].exists) return -1;
     return g_files[i].size;
+}
+
+//===================== 枚举 (供文件资源管理器列目录) =====================
+int fs_file_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < CORE_FS_MAX; i++)
+        if (g_files[i].exists) n++;
+    return n;
+}
+
+// 按索引(idx 从 0 起, 仅计现存文件)取文件名与大小; 成功返回 0, 越界返回 -1
+int fs_file_stat(int idx, char *name, int *size)
+{
+    if (idx < 0 || !name) return -1;
+    int seen = 0;
+    for (int i = 0; i < CORE_FS_MAX; i++) {
+        if (!g_files[i].exists) continue;
+        if (seen == idx) {
+            int n = 0;
+            while (g_files[i].name[n] && n < CORE_FS_NAME - 1) { name[n] = g_files[i].name[n]; n++; }
+            name[n] = 0;
+            if (size) *size = g_files[i].size;
+            return 0;
+        }
+        seen++;
+    }
+    return -1;
 }
 
 //===================== 恢复器文件接口 =====================

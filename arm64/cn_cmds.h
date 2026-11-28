@@ -46,6 +46,8 @@ static const char *const AL_HALT[]   = {"halt","poweroff","guanji",0};
 static const char *const AL_TIME[]   = {"time","shijian",0};
 static const char *const AL_ECHO[]   = {"echo",0};
 static const char *const AL_IRQ[]    = {"irq",0};
+static const char *const AL_FILE[]   = {"file","filemgr","wenjian","wenjianguanliqi",0};   // 文件(资源管理器)
+static const char *const AL_FMCLOSE[]= {"close","guanbi","zhongduan","terminal",0};         // 关闭/返回终端
 
 // 中文任务状态名 (对应 task_state_t)
 // arm64 平台语义与 x86 端相反: 流水线是 X86编译 -> ARM翻译 (cn_cmds.h 随平台对称)

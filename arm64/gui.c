@@ -133,6 +133,7 @@ static char g_in[CLI_BUF_SIZE];
 static int g_in_len = 0;
 static int g_auto = 1;
 static volatile int g_gui_quit = 0;   // P3.5: 「退出」命令置位, 主循环检测后返回串口终端
+static int g_fmgr_show = 0;           // 文件资源管理器弹出层: 1=显示, 0=隐藏 (不移动监控/终端窗, 保证像素断言)
 
 // ====================== 帧缓冲原语 ======================
 static void fb_putpx(int x,int y,uint32_t c){ if((uint32_t)x>=g_fb_w||(uint32_t)y>=g_fb_h)return; c=fb_map(c); volatile uint8_t*p=g_fb+(uint32_t)y*g_pitch+(uint32_t)x*4; *(volatile uint32_t*)p=c; }
@@ -320,6 +321,71 @@ static void render_status(void){
     int w=fcn16_w(b); fb_fill((int)g_fb_w-w-24,0,(int)g_fb_w-12,28,C_TASKBAR); fcn16_text((int)g_fb_w-w-12,4,b,0xDCEBFAu);
 }
 
+// ====================== 文件资源管理器 (弹出覆盖层) ======================
+// 中文界面, 弹出覆盖在桌面之上; 不挪动监控窗/终端窗, 故 run_gui 像素断言不变。
+// 无鼠标驱动: 右上角「终端」按钮为视觉入口, 用命令 终端/关闭 激活返回终端。
+static void fmgr_geom(int *x,int *y,int *w,int *h){
+    *w=760; *h=470; *x=((int)g_fb_w-*w)/2; *y=70;
+    if(*y<36)*y=36;          // 不压任务栏
+}
+static void render_filemgr(void){
+    int x,y,w,h; fmgr_geom(&x,&y,&w,&h);
+    draw_window(x,y,w,h,"文件资源管理器");
+
+    // 右上角「终端」入口按钮 (红绿灯在 x+w-46..x+w-11, 按钮放其左侧)
+    const char*btn="终端";
+    int bw=fcn16_w(btn)+22, bh=18;
+    int bx=x+w-bw-58, by=y+4;
+    if(bx<x+120)bx=x+120;    // 安全钳位: 不压标题文字
+    fb_fill(bx,by,bx+bw,by+bh,C_ACCENT);
+    fb_frame(bx,by,bw+1,bh+1,0x6FCBFFu);
+    fcn16_text(bx+(bw-fcn16_w(btn))/2,by+1,btn,0x0B1020u);
+
+    // 列头
+    int top=y+24+8;
+    fcn16_text(x+16,top,"文件名",C_DIM);
+    fcn16_text(x+w-120,top,"大小",C_DIM);
+    fb_hline(x+12,x+w-12,top+20,0x263445u);
+
+    // 文件列表 (枚举 RAM 盘; 每行先清背景再画, 防透明中文叠加发虚)
+    int n=fs_file_count();
+    int row_h=24, ly=top+28, row=0, list_bottom=y+h-28;
+    if(n<=0){
+        fb_fill(x+12,ly,x+w-12,ly+row_h-1,C_WINBG);
+        fcn16_text(x+16,ly+4,"(RAM 盘为空 — 可在终端用 快照 等命令创建文件)",C_DIM);
+    }else{
+        for(int i=0;i<n;i++){
+            char name[64]; int sz=0;
+            if(fs_file_stat(i,name,&sz)!=0)continue;
+            int ry=ly+row*row_h;
+            if(ry+row_h>list_bottom)break;
+            uint32_t rbg=(row&1)?0x182434u:C_WINBG;
+            fb_fill(x+12,ry,x+w-12,ry+row_h-1,rbg);
+            fcn16_text(x+16,ry+4,name,C_TEXT);
+            char sb[24]; int len=u32_str((uint32_t)sz,sb);
+            sb[len++]=' '; sb[len++]='B'; sb[len]=0;
+            fb_str(x+w-120,ry+6,sb,C_CYAN2,rbg);
+            row++;
+        }
+        int ey=ly+row*row_h;
+        if(ey<list_bottom)fb_fill(x+12,ey,x+w-12,list_bottom-1,C_WINBG);   // 清未用行区防残留
+    }
+
+    // 底部提示栏
+    int by2=y+h-24;
+    fb_hline(x+12,x+w-12,by2-2,0x263445u);
+    const char*hint="输入 关闭 或 终端 返回终端    共 ";
+    fcn16_text(x+16,by2,hint,C_DIM);
+    int cx=x+16+fcn16_w(hint);
+    cx+=fb_u32(cx,by2+2,(uint32_t)n,C_CYAN2,C_WINBG);
+    fcn16_text(cx,by2," 个文件",C_DIM);
+}
+// 命令执行/定时刷新后的统一渲染: 监控→状态栏→(覆盖层最后画, 保持最上层)
+static void gui_post_exec_render(void){
+    render_monitor(); render_status();
+    if(g_fmgr_show)render_filemgr();
+}
+
 // ====================== GUI 终端命令 ======================
 static int tokenize(char*buf,char*args[],int max){int n=0;char*p=buf;while(*p&&n<max){while(*p==' ')*p++=0;if(!*p)break;args[n++]=p;while(*p&&*p!=' ')p++;}if(*p)*p=0;return n;}
 static int g_priv=0;   // B2: GUI 终端权限层 (0=用户层, 1=最高权限), 与串口终端一致
@@ -375,6 +441,16 @@ static void gui_exec(char*args[],int argc){
     if(cmd_is(cmd,"帮助",AL_HELP)){gui_help();return;}
     if(cmd_is(cmd,"关于",AL_ABOUT)){gui_about();return;}
     if(cmd_is(cmd,"irq",AL_IRQ)){gui_irq();return;}
+    // 文件资源管理器: 弹出/收起覆盖层 (无需提权)
+    if(cmd_is(cmd,"文件",AL_FILE)){ g_fmgr_show=1; gprintf("[完成] 已打开文件资源管理器 (输入 关闭 或 终端 返回终端)\n"); return; }
+    if(cmd_is(cmd,"关闭",AL_FMCLOSE)){
+        if(g_fmgr_show){
+            g_fmgr_show=0;
+            draw_desktop(); render_monitor(); render_status(); term_redraw();   // 恢复被覆盖的桌面与终端文本
+            gprintf("[完成] 已关闭文件资源管理器, 焦点返回终端\n");
+        } else { gprintfa(3,"文件资源管理器未打开 (输入 文件 打开)\n"); }
+        return;
+    }
     if(cmd_need_admin(cmd) && !g_priv){ gprintfa(3,"权限不足: 「%s」需要最高权限, 请先执行 提权 (su)。\n",cmd); return; }
     if(cmd_is(cmd,"自动",AL_AUTO)){g_auto=1;gprintfa(2,"[完成] 自动演示流水线 已开启\n");return;}
     if(cmd_is(cmd,"停止",AL_STOP)){g_auto=0;gprintfa(2,"[完成] 自动演示流水线 已停止\n");return;}
@@ -399,7 +475,7 @@ static void gui_exec(char*args[],int argc){
 static void gui_kb_drain(void){
     for(int guard=0;guard<64;guard++){
         int c=plat_getc(); if(c<0)break; if(c==0)continue;
-        if(c==0x0A||c==0x0D){ term_putc('\n',0); g_in[g_in_len]=0; char*args[16]; int ac=tokenize(g_in,args,16); unsigned long _f=irq_save(); gui_exec(args,ac); render_monitor(); irq_restore(_f); g_in_len=0; term_prompt(); continue; }
+        if(c==0x0A||c==0x0D){ term_putc('\n',0); g_in[g_in_len]=0; char*args[16]; int ac=tokenize(g_in,args,16); unsigned long _f=irq_save(); gui_exec(args,ac); gui_post_exec_render(); irq_restore(_f); g_in_len=0; term_prompt(); continue; }
         if(c==0x08||c==0x7F){ if(g_in_len>0){ do{ g_in_len--; term_putc('\b',0); }while(g_in_len>0 && ((unsigned char)g_in[g_in_len]&0xC0)==0x80);} continue; }
         if(c==0x1B){ while(g_in_len>0){g_in_len--;term_putc('\b',0);} continue; }
         if(c>=' '&&g_in_len<CLI_BUF_SIZE-1){ g_in[g_in_len++]=(char)c; term_putc((char)c,0); }   // 接受 UTF-8 中文 (0x80-0xFF)
@@ -420,6 +496,16 @@ void gui_main(void){
 
     sched_init();
     sched_install_tick_hook(gui_tick_hook);   // P3: 调度由定时器 ISR 驱动 (唯一 tick 入口)
+    // 预置演示文件: 仅 GUI 模式写入 RAM 盘, 让文件资源管理器非空。
+    // 串口 CLI (core/fault 测试) 不进 gui_main, g_files 对它们仍为空, 不破坏回归。
+    {
+        static const char t1[] = "欢迎使用 IN OS 文件资源管理器\n\n这是 RAM 盘上的演示文件, 关闭句柄后内容仍保留。\n";
+        unsigned int f1 = (unsigned int)fs_file_open("欢迎.txt", 1);
+        if (f1) { fs_file_write(f1, 0, (unsigned char*)t1, (int)(sizeof(t1) - 1)); fs_file_close(f1); }
+        static const char t2[] = "IN OS  AArch64 移植版\nRAM 盘: 每文件 256KB, 按路径持久保存。\n";
+        unsigned int f2 = (unsigned int)fs_file_open("说明.txt", 1);
+        if (f2) { fs_file_write(f2, 0, (unsigned char*)t2, (int)(sizeof(t2) - 1)); fs_file_close(f2); }
+    }
     draw_desktop();
     render_monitor();
     render_status();
@@ -436,7 +522,7 @@ void gui_main(void){
             last=now;
             // P3: tick/流水线由定时器 ISR 异步推进; 这里只渲染实时状态 (临界区防与 ISR 竞争)
             unsigned long f=irq_save();
-            render_monitor(); render_status();
+            gui_post_exec_render();   // 监控→状态栏→文件管理器覆盖层(若显示)
             irq_restore(f);
         }
     }

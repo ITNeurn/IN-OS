@@ -38,6 +38,15 @@ const uint64_t *mmu_l1_table(void);    // 内核一级页表 (用户任务页表
 uint64_t    user_run(int count);       // 启动 count 个 EL0 用户任务, 全部退出后返回
 uint64_t    user_run_bin(int slot, const unsigned char *code, uint32_t len);  // L2: 注入外部二进制到槽位并执行
 
+// ---- 文件系统 (core_backend.c: 真实 RAM 盘, 按路径持久) ----
+int  fs_file_open(const char *path, int mode);
+int  fs_file_write(unsigned int fid, unsigned int offset, unsigned char *buf, int len);
+int  fs_file_read(unsigned int fid, unsigned int offset, unsigned char *buf, int len);
+void fs_file_close(unsigned int fid);
+int  fs_file_get_size(unsigned int fid);
+int  fs_file_count(void);                          // 现存文件数 (供资源管理器枚举)
+int  fs_file_stat(int idx, char *name, int *size); // 按索引枚举: 成功 0, 越界 -1
+
 // 调度器 tick 钩子: 定时器 ISR 作为唯一 tick 入口调用 (主循环不得再调 tick_advance)
 extern void (*g_sched_tick_hook)(void);
 void sched_install_tick_hook(void (*fn)(void));
