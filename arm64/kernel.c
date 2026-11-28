@@ -19,7 +19,7 @@ static void print_banner(void) {
     kprintf("[boot] PL011 UART online @ 0x09000000\n");
     kprintf("[boot] ARM Generic Timer freq = %lu Hz\n", (unsigned long)plat_freq());
     cons_puts("[boot] super_scheduler: pool=64, watchdog=on\n");
-    cons_puts("[ok ] system booted. Starting graphical desktop (ramfb)...\n\n");
+    cons_puts("[ok ] system booted. Entering Chinese serial console (type help).\n\n");
 }
 
 void kernel_main(void) {
