@@ -280,7 +280,13 @@ static void render_monitor(void){
     uint32_t vl[]={(uint32_t)st->total_create,(uint32_t)st->total_finish,(uint32_t)st->total_crash,(uint32_t)st->total_retry};
     uint32_t vr[]={(uint32_t)st->total_stuck,(uint32_t)st->total_forward_byte/1024,(uint32_t)st->total_snap_byte/1024,(uint32_t)sched_count_active()};
     int rx=mon_x+mon_w/2;
-    for(int i=0;i<4;i++){int y=top+i*18; fb_str(cx,y,labl[i],C_DIM,C_WINBG); fb_u32(cx+118,y,vl[i],C_TEXT,C_WINBG); fb_str(rx,y,labr[i],C_DIM,C_WINBG); int e=rx+118+fb_u32(rx+118,y,vr[i],C_TEXT,C_WINBG); if(i==3)fb_str(e,y,"/64",C_DIM,C_WINBG);}
+    for(int i=0;i<4;i++){int y=top+i*18;
+        fb_str(cx,y,labl[i],C_DIM,C_WINBG);
+        fb_fill(cx+118,y,cx+118+80,y+15,C_WINBG);   // 先清数值区: 数字变短时旧字符会残留
+        fb_u32(cx+118,y,vl[i],C_TEXT,C_WINBG);
+        fb_str(rx,y,labr[i],C_DIM,C_WINBG);
+        fb_fill(rx+118,y,rx+118+96,y+15,C_WINBG);   // 同上, 含 ACTIVE POOL 的 "/64"
+        int e=rx+118+fb_u32(rx+118,y,vr[i],C_TEXT,C_WINBG); if(i==3)fb_str(e,y,"/64",C_DIM,C_WINBG);}
     int leg_y=top+4*18+2, lx=cx;
     for(int i=0;i<10;i++){if(lx+58>mon_x+mon_w-12)break; fb_fill(lx,leg_y+4,lx+7,leg_y+11,legend_col[i]); fb_str(lx+12,leg_y,legend_name[i],C_TEXT,C_WINBG); lx+=58;}
     int map_y=leg_y+22; fb_str(cx,map_y,"POOL MAP",C_DIM,C_WINBG); int map_x=cx+76;
