@@ -66,7 +66,7 @@ Start-Sleep -Milliseconds 800
 $sc.Close(); $mc.Close()
 if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 
-Write-Host "[3/3] parse PPM and verify pixels"
+Write-Host "[3/3] parse PPM and verify phone UI (540x960)"
 if (-not (Test-Path $ppm)) { Write-Host "FAIL: no screenshot produced"; if (Test-Path $err) { Get-Content $err }; exit 1 }
 $bytes = [System.IO.File]::ReadAllBytes($ppm)
 $txt = [Text.Encoding]::ASCII.GetString($bytes)
@@ -75,20 +75,40 @@ if (-not $m.Success) { Write-Host "FAIL: bad PPM header"; exit 1 }
 $w=[int]$m.Groups[1].Value; $h=[int]$m.Groups[2].Value; $off=$m.Index+$m.Length
 function Pix($x,$y){ $o=$off+($y*$w+$x)*3; return @($bytes[$o],$bytes[$o+1],$bytes[$o+2]) }
 function Hex($rgb){ return ("{0:X2}{1:X2}{2:X2}" -f $rgb[0],$rgb[1],$rgb[2]) }
-$checks = @(
-    @{x=2;   y=100; exp=@(0x0B,0x10,0x20); name="desktop bg (C_DESKTOP)"},
-    @{x=500; y=15;  exp=@(0x09,0x16,0x28); name="taskbar (C_TASKBAR)"},
-    @{x=500; y=30;  exp=@(0x3F,0xA7,0xE0); name="accent line (C_ACCENT)"},
-    @{x=700; y=50;  exp=@(0x21,0x43,0x6B); name="monitor titlebar (C_TITLEBAR)"},
-    @{x=200; y=100; exp=@(0x16,0x20,0x2E); name="monitor interior (C_WINBG)"}
-)
+function Div($a,$b){ return [int][math]::Truncate($a/$b) }
+# replicate C phone_grad(): 135-deg diagonal 3-stop gradient, integer math (truncating, matches C)
+function Grad($x,$y){
+  $t = Div ((Div ($x*1000) ($w-1)) + (Div ($y*1000) ($h-1))) 2
+  $G0=@(0x0A,0x13,0x27); $G1=@(0x16,0x29,0x4C); $G2=@(0x33,0x51,0x8A)
+  if($t -lt 550){ $a=$G0; $b=$G1; $tt=550; $tn=$t } else { $a=$G1; $b=$G2; $tt=450; $tn=$t-550 }
+  $r  = $a[0] + (Div (($b[0]-$a[0])*$tn) $tt)
+  $g  = $a[1] + (Div (($b[1]-$a[1])*$tn) $tt)
+  $bl = $a[2] + (Div (($b[2]-$a[2])*$tn) $tt)
+  return @($r,$g,$bl)
+}
 Write-Host ("PPM: {0}x{1}" -f $w,$h)
 $pass = $true
-foreach ($c in $checks) {
-    $got = Pix $c.x $c.y
-    $ok = ($got[0] -eq $c.exp[0] -and $got[1] -eq $c.exp[1] -and $got[2] -eq $c.exp[2])
-    if (-not $ok) { $pass = $false }
-    Write-Host ("  [{0}] ({1},{2}) got=#{3} exp=#{4}  {5}" -f $(if($ok){'OK'}else{'BAD'}), $c.x, $c.y, (Hex $got), (Hex $c.exp), $c.name)
+# 1) dimensions must be exactly 540x960
+if ($w -ne 540 -or $h -ne 960) { $pass = $false; Write-Host ("  [BAD] dims {0}x{1} != 540x960" -f $w,$h) } else { Write-Host "  [OK] dimensions 540x960" }
+# 2) gradient background: 3 sample points must match phone_grad() exactly
+foreach ($pt in @(@(5,5), @(270,480), @(530,950))) {
+  $x=$pt[0]; $y=$pt[1]
+  $got = Pix $x $y; $exp = Grad $x $y
+  $ok = ($got[0] -eq $exp[0] -and $got[1] -eq $exp[1] -and $got[2] -eq $exp[2])
+  if (-not $ok) { $pass = $false }
+  Write-Host ("  [{0}] ({1},{2}) got=#{3} exp=#{4}  gradient bg" -f $(if($ok){'OK'}else{'BAD'}), $x, $y, (Hex $got), (Hex $exp))
 }
-if ($pass) { Write-Host "PASS: framebuffer rendering verified" } else { Write-Host "FAIL: pixel mismatch" }
+# 3) big clock rendered: scan clock rect for any pure-white pixel (0xFFFFFF)
+$whiteFound = $false
+for ($yy=80; $yy -lt 180 -and -not $whiteFound; $yy++) {
+  for ($xx=24; $xx -lt 320 -and -not $whiteFound; $xx++) {
+    $p = Pix $xx $yy
+    if ($p[0] -eq 255 -and $p[1] -eq 255 -and $p[2] -eq 255) { $whiteFound = $true }
+  }
+}
+if ($whiteFound) { Write-Host "  [OK] big clock white pixels present" } else { $pass = $false; Write-Host "  [BAD] no white pixels in clock rect" }
+# 4) old desktop must be gone: top row should NOT be the old taskbar color 0x091628
+$oldTb = Pix 500 15
+if ($oldTb[0] -eq 0x09 -and $oldTb[1] -eq 0x16 -and $oldTb[2] -eq 0x28) { $pass = $false; Write-Host "  [BAD] old taskbar color still present (old UI not replaced)" } else { Write-Host "  [OK] old taskbar color absent (old UI replaced)" }
+if ($pass) { Write-Host "PASS: phone UI (540x960) rendering verified" } else { Write-Host "FAIL: pixel mismatch"; exit 1 }
 if (Test-Path $err) { $e = Get-Content $err -ErrorAction SilentlyContinue; if ($e) { Write-Host "----- stderr -----" ; $e } }

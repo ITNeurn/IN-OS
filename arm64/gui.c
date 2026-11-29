@@ -53,8 +53,8 @@ static uint16_t fw_find(const char *name) { return fw_find_sz(name, 0); }
 
 // ====================== ramfb 帧缓冲 ======================
 #define FB_PHYS   0x44000000ull     // guest RAM 中 (恒等映射, 无 MMU)
-#define FB_W      1024
-#define FB_H      768
+#define FB_W      540
+#define FB_H      960
 #define FB_STRIDE (FB_W * 4)
 
 typedef struct {
@@ -364,7 +364,198 @@ void gui_bootanim_play(void) {
     kprintf("[bootanim] done, %u frames shown\n", shown);
 }
 
-// ====================== 桌面 / 监控窗 ======================
+// ====================== 手机 UI (540x960 竖屏 锁屏/主屏) ======================
+// 还原设计稿 _html_portrait_test/html/phone.html: 渐变背景 + 状态栏 + 大时钟 + 2x2 组件 + 底部提示
+#define PHONE_GRAD0 0x0A1327u
+#define PHONE_GRAD1 0x16294Cu
+#define PHONE_GRAD2 0x33518Au
+#define PHONE_WHITE 0xFFFFFFu
+#define PHONE_DATE  0xC7D5ECu
+#define PHONE_WLINE 0xAFC2DEu
+#define PHONE_UNLCK 0xDCE6F6u
+#define PHONE_LBL   0xDCE8FFu
+#define PHONE_GRN   0x7FD1A3u
+#define PHONE_PUR   0xC9A3FFu
+
+static uint32_t phone_lerp(uint32_t a, uint32_t b, int t, int tt) {
+    int ar = (a >> 16) & 0xff, ag = (a >> 8) & 0xff, ab = a & 0xff;
+    int br = (b >> 16) & 0xff, bg = (b >> 8) & 0xff, bb = b & 0xff;
+    int r = ar + (br - ar) * t / tt, g = ag + (bg - ag) * t / tt, bl = ab + (bb - ab) * t / tt;
+    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)bl;
+}
+static uint32_t phone_grad(int x, int y) {
+    int t = ((x * 1000) / ((int)g_fb_w - 1) + (y * 1000) / ((int)g_fb_h - 1)) / 2;   // 135° 对角
+    if (t < 550) return phone_lerp(PHONE_GRAD0, PHONE_GRAD1, t, 550);
+    return phone_lerp(PHONE_GRAD1, PHONE_GRAD2, t - 550, 450);
+}
+static void draw_gradient_bg(void) {
+    for (int y = 0; y < (int)g_fb_h; y++) {
+        volatile uint32_t *p = (volatile uint32_t *)(g_fb + (uint32_t)y * g_pitch);
+        for (int x = 0; x < (int)g_fb_w; x++) p[x] = fb_map(phone_grad(x, y));
+    }
+}
+static uint32_t phone_blend(uint32_t dst, uint32_t src, int a) {   // a: 0..255
+    int ia = 255 - a;
+    int r = (((src >> 16) & 0xff) * a + ((dst >> 16) & 0xff) * ia) / 255;
+    int g = (((src >> 8) & 0xff) * a + ((dst >> 8) & 0xff) * ia) / 255;
+    int b = ((src & 0xff) * a + (dst & 0xff) * ia) / 255;
+    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+}
+static void fb_blend_px(int x, int y, uint32_t src, int a) {
+    if ((unsigned)x >= g_fb_w || (unsigned)y >= g_fb_h || a <= 0) return;
+    if (a >= 255) { fb_putpx(x, y, src); return; }
+    volatile uint32_t *p = (volatile uint32_t *)(g_fb + (uint32_t)y * g_pitch) + x;
+    *p = phone_blend(*p, src, a);
+}
+// 圆角矩形: 填充 fa + 1px 描边 ba (alpha 0..255, 0 表示不画该层)
+static void fb_rrect(int x, int y, int w, int h, int r, uint32_t fill, int fa, uint32_t border, int ba) {
+    for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+        int cx = x + i, cy = y + j;
+        if ((unsigned)cx >= g_fb_w || (unsigned)cy >= g_fb_h) continue;
+        int outside = 0;
+        if (i < r && j < r)             { int dx = r - 1 - i, dy = r - 1 - j; if (dx * dx + dy * dy > r * r) outside = 1; }
+        else if (i >= w - r && j < r)    { int dx = i - (w - r), dy = r - 1 - j; if (dx * dx + dy * dy > r * r) outside = 1; }
+        else if (i < r && j >= h - r)    { int dx = r - 1 - i, dy = j - (h - r); if (dx * dx + dy * dy > r * r) outside = 1; }
+        else if (i >= w - r && j >= h - r){ int dx = i - (w - r), dy = j - (h - r); if (dx * dx + dy * dy > r * r) outside = 1; }
+        if (outside) continue;
+        volatile uint32_t *p = (volatile uint32_t *)(g_fb + (uint32_t)cy * g_pitch) + cx;
+        int edge = (i == 0 || j == 0 || i == w - 1 || j == h - 1);
+        if (fa > 0) *p = phone_blend(*p, fill, fa);
+        if (edge && ba > 0) *p = phone_blend(*p, border, ba);
+    }
+}
+static void fb_circle(int cx, int cy, int r, uint32_t c) {
+    for (int y = -r; y <= r; y++) for (int x = -r; x <= r; x++)
+        if (x * x + y * y <= r * r) fb_putpx(cx + x, cy + y, c);
+}
+// 放大 ASCII 文本 (8x16 字模 scale 倍)
+static void fb_str_big(int x, int y, const char *s, uint32_t fg, int scale) {
+    while (*s) {
+        const unsigned char *g = fb_font8x16[(unsigned char)*s & 0x7F];
+        for (int row = 0; row < 16; row++) {
+            unsigned char bits = g[row];
+            for (int col = 0; col < 8; col++) if (bits & (0x80 >> col))
+                fb_fill(x + col * scale, y + row * scale, x + col * scale + scale - 1, y + row * scale + scale - 1, fg);
+        }
+        x += 8 * scale; s++;
+    }
+}
+// ---- 状态栏 ----
+static void draw_status_bar(void) {
+    fb_str(22, 14, "09:41", PHONE_WHITE, 0xFF000000u);
+    int rx = (int)g_fb_w - 22;
+    // 电池 (最右)
+    int bw = 22, bh = 11; rx -= bw + 3;
+    fb_frame(rx, 16, bw, bh, PHONE_WHITE);
+    fb_fill(rx + bw, 19, rx + bw + 2, 24, PHONE_WHITE);
+    fb_fill(rx + 2, 18, rx + 2 + (bw - 4) * 78 / 100, 23, PHONE_WHITE);
+    rx -= 10;
+    // WiFi: 三层弧 + 中心点 (用横线近似)
+    for (int k = 0; k < 3; k++) { int ww = 16 - k * 4; fb_hline(rx - ww / 2, rx + ww / 2, 22 + k * 3, PHONE_WHITE); }
+    fb_putpx(rx, 32, PHONE_WHITE);
+    rx -= 18;
+    // 信号: 4 根递增竖条
+    for (int k = 0; k < 4; k++) { int hh = 4 + k * 2; fb_fill(rx + k * 4, 26 - hh, rx + k * 4 + 2, 26, PHONE_WHITE); }
+    rx -= 6;
+    // 运营商 5G (右侧左对齐)
+    fcn16_text(rx - fcn16_w("中国移动 5G"), 13, "中国移动 5G", PHONE_WHITE);
+}
+// ---- 时钟区 ----
+static void draw_clock_block(void) {
+    int x = 24, y = 80;
+    fb_str_big(x, y, "09:41", PHONE_WHITE, 6);        // 96px 高
+    fcn16_text(x, y + 104, "星期一 · 10 月 14 日", PHONE_DATE);
+    // 天气行
+    int wy = y + 134;
+    fb_circle(x + 7, wy + 6, 5, 0xFFD54Fu);          // 太阳
+    fb_hline(x - 1, x + 15, wy + 6, 0xFFD54Fu); fb_vline(x + 7, wy - 2, wy + 14, 0xFFD54Fu);
+    fcn16_text(x + 22, wy, "22° 多云 · 空气质量优 · 适合户外", PHONE_WLINE);
+    // 解锁行
+    int uy = y + 158;
+    fb_circle(x + 7, uy + 7, 6, PHONE_UNLCK);
+    fcn16_text(x + 22, uy, "轻触指纹或面容解锁", PHONE_UNLCK);
+}
+// ---- 组件卡片 ----
+static void draw_card_shell(int x, int y, int w, int h) {
+    fb_rrect(x, y, w, h, 18, PHONE_WHITE, 31, PHONE_WHITE, 56);   // 填 12% / 描边 22%
+}
+static void draw_widget_grid(void) {
+    int pad = 20, gap = 14, cw = ((int)g_fb_w - pad * 2 - gap) / 2, ch = 132;
+    int x0 = pad, x1 = pad + cw + gap, y0 = 330, y1 = 330 + ch + gap;
+    // 天气
+    draw_card_shell(x0, y0, cw, ch);
+    fcn16_text(x0 + 16, y0 + 16, "北京 · 星期三", PHONE_LBL);
+    fb_circle(x0 + cw - 24, y0 + 23, 5, 0xFFD54Fu);
+    fb_str_big(x0 + 16, y0 + 36, "22", PHONE_WHITE, 3);          // 48px
+    fcn16_text(x0 + 16 + 2 * 24, y0 + 40, "°", PHONE_WHITE);
+    fcn16_text(x0 + 16, y0 + 92, "最高 24° · 最低 15°", PHONE_WLINE);
+    // 音乐
+    draw_card_shell(x1, y0, cw, ch);
+    fcn16_text(x1 + 16, y0 + 16, "正在播放", PHONE_LBL);
+    fb_fill(x1 + cw - 26, y0 + 18, x1 + cw - 23, y0 + 28, PHONE_LBL);   // 音符符干
+    fb_circle(x1 + cw - 24, y0 + 30, 3, PHONE_LBL);
+    fcn16_text(x1 + 16, y0 + 46, "星河入梦", PHONE_WHITE);
+    fcn16_text(x1 + 16, y0 + 68, "陈晓 · 单曲循环", PHONE_WLINE);
+    int trx = x1 + 16, trw = cw - 32;
+    fb_rrect(trx, y0 + ch - 18, trw, 4, 2, PHONE_WHITE, 36, 0, 0);
+    fb_rrect(trx, y0 + ch - 18, trw * 62 / 100, 4, 2, PHONE_PUR, 255, 0, 0);
+    // 日程
+    draw_card_shell(x0, y1, cw, ch);
+    fcn16_text(x0 + 16, y1 + 16, "今日日程", PHONE_LBL);
+    fb_frame(x0 + cw - 30, y1 + 16, 12, 11, PHONE_LBL);            // 日历
+    fb_hline(x0 + cw - 30, x0 + cw - 19, y1 + 20, PHONE_LBL);
+    fcn16_text(x0 + 16, y1 + 42, "10:30 产品评审会", PHONE_WHITE);
+    fcn16_text(x0 + 16, y1 + 62, "会议室 A3 · 1 小时", PHONE_WLINE);
+    fcn16_text(x0 + 16, y1 + 84, "14:00 设计走查 · 线上", PHONE_WHITE);
+    // 运动健康
+    draw_card_shell(x1, y1, cw, ch);
+    fcn16_text(x1 + 16, y1 + 16, "运动健康", PHONE_LBL);
+    fb_circle(x1 + cw - 26, y1 + 22, 3, PHONE_LBL);               // 脚印
+    fb_circle(x1 + cw - 19, y1 + 26, 3, PHONE_LBL);
+    fcn16_text(x1 + 16, y1 + 44, "8,246 步", PHONE_WHITE);
+    fcn16_text(x1 + 16, y1 + 66, "目标完成 82%", PHONE_WLINE);
+    int hx = x1 + 16, hw = cw - 32;
+    fb_rrect(hx, y1 + ch - 18, hw, 4, 2, PHONE_WHITE, 36, 0, 0);
+    fb_rrect(hx, y1 + ch - 18, hw * 82 / 100, 4, 2, PHONE_GRN, 255, 0, 0);
+}
+// ---- 底部提示 ----
+static void draw_bottom_hint(void) {
+    int cx = (int)g_fb_w / 2;
+    fb_hline(cx - 8, cx + 8, (int)g_fb_h - 40, PHONE_WLINE);   // 简单上尖号
+    int tw = fcn16_w("上滑进入桌面 · 底部导航栏已隐藏");
+    fcn16_text(cx - tw / 2, (int)g_fb_h - 30, "上滑进入桌面 · 底部导航栏已隐藏", PHONE_WLINE);
+}
+static void draw_phone_ui(void) {
+    draw_gradient_bg();
+    draw_status_bar();
+    draw_clock_block();
+    draw_widget_grid();
+    draw_bottom_hint();
+}
+// 调度器演示节拍 (定时器 ISR 驱动, 与旧桌面一致; 此屏暂不展示其数据, 但保持调度器运行)
+static void gui_tick_hook(void) { if (g_auto) sched_demo_tick(); }
+
+// 串口退出检测: 输入 退出/quit/exit/q 回车即返回串口终端
+static char g_quit_buf[32]; static int g_quit_len = 0;
+static int str_eq_ignore(const char *a, const char *b) {
+    while (*a && *b) { char ca = *a, cb = *b; if (ca >= 'A' && ca <= 'Z') ca += 32; if (cb >= 'A' && cb <= 'Z') cb += 32; if (ca != cb) return 0; a++; b++; }
+    return *a == 0 && *b == 0;
+}
+static void phone_serial_poll(void) {
+    for (int guard = 0; guard < 64; guard++) {
+        int c = plat_getc(); if (c < 0) break; if (c == 0) continue;
+        if (c == '\n' || c == '\r') {
+            g_quit_buf[g_quit_len] = 0;
+            if (str_eq_ignore(g_quit_buf, "quit") || str_eq_ignore(g_quit_buf, "exit") ||
+                str_eq_ignore(g_quit_buf, "退出") || (g_quit_len == 1 && (g_quit_buf[0] == 'q' || g_quit_buf[0] == 'Q')))
+                g_gui_quit = 1;
+            g_quit_len = 0;
+        } else if (c == '\b' || c == 0x7F) { if (g_quit_len > 0) g_quit_len--; }
+        else if (g_quit_len < 31) g_quit_buf[g_quit_len++] = (char)c;
+    }
+}
+
+// ====================== 桌面 / 监控窗 (旧版, 已下线, 保留以备后用) ======================
 static void draw_window(int x,int y,int w,int h,const char*title){
     fb_fill(x,y,x+w-1,y+h-1,C_WINBG); fb_frame(x,y,w,h,C_WINFRAME);
     fb_fill(x+1,y+1,x+w-2,y+23,C_TITLEBAR); fcn16_text(x+10,y+1,title,C_TITLETX);
@@ -538,8 +729,7 @@ static void gui_tasks(void){
     if(!shown)gprintf("(当前没有活动任务, 可在提权后用「创建」命令建立)\n");
 }
 
-// P3: 定时器 ISR 每 tick 调用 -> auto 时推进演示流水线 (唯一 tick 入口, 主循环不调)
-static void gui_tick_hook(void){ if(g_auto) sched_demo_tick(); }
+// gui_tick_hook 已在上方「手机 UI」段定义 (定时器 ISR 驱动调度器, 此屏不展示数据但保持运行)
 static void gui_irq(void){ gprintf("内核节拍=%u  中断计数=%u  (调度器由 CNTP 定时器 IRQ 驱动)\n",(uint32_t)sys_get_tick(),(uint32_t)plat_irq_count()); }
 
 static void gui_exec(char*args[],int argc){
@@ -596,44 +786,22 @@ void gui_main(void){
     if(rc!=0){ kprintf("[gui] ramfb init failed (rc=%d), falling back to serial CLI\n",rc); cli_main(); return; }
     g_fb=(volatile uint8_t*)(uintptr_t)FB_PHYS; g_fb_w=FB_W; g_fb_h=FB_H; g_pitch=FB_STRIDE; g_bppb=4; g_swaprb=0;
     kmemset((void*)g_fb,0,(uint64_t)g_pitch*g_fb_h);
-    kprintf("[gui] ramfb ready: %ux%u@32 fb=0x%x\n",g_fb_w,g_fb_h,(uint32_t)FB_PHYS);
-
-    mon_x=8; mon_y=38; mon_w=(int)g_fb_w-16;
-    term_rows=(int)g_fb_h>=768?10:((int)g_fb_h>=600?8:5);   // B2: 行高 20px, 行数相应减少
-    term_h=term_rows*TERM_ROWH+24+16; term_x=8; term_y=(int)g_fb_h-term_h-8; term_w=(int)g_fb_w-16;
-    mon_h=term_y-8-mon_y; term_iw=term_w-20;
+    kprintf("[gui] ramfb ready: %ux%u@32 fb=0x%x (phone UI)\n",g_fb_w,g_fb_h,(uint32_t)FB_PHYS);
 
     sched_init();
-    sched_install_tick_hook(gui_tick_hook);   // P3: 调度由定时器 ISR 驱动 (唯一 tick 入口)
-    // 预置演示文件: 仅 GUI 模式写入 RAM 盘, 让文件资源管理器非空。
-    // 串口 CLI (core/fault 测试) 不进 gui_main, g_files 对它们仍为空, 不破坏回归。
-    {
-        static const char t1[] = "欢迎使用 IN OS 文件资源管理器\n\n这是 RAM 盘上的演示文件, 关闭句柄后内容仍保留。\n";
-        unsigned int f1 = (unsigned int)fs_file_open("欢迎.txt", 1);
-        if (f1) { fs_file_write(f1, 0, (unsigned char*)t1, (int)(sizeof(t1) - 1)); fs_file_close(f1); }
-        static const char t2[] = "IN OS  AArch64 移植版\nRAM 盘: 每文件 256KB, 按路径持久保存。\n";
-        unsigned int f2 = (unsigned int)fs_file_open("说明.txt", 1);
-        if (f2) { fs_file_write(f2, 0, (unsigned char*)t2, (int)(sizeof(t2) - 1)); fs_file_close(f2); }
-    }
-    draw_desktop();
-    render_monitor();
-    render_status();
-    term_clear();
-    term_attrs("IN OS 图形终端已就绪。输入「帮助」查看命令；支持中文/拼音/英文。\n",2);
-    term_prompt();
+    sched_install_tick_hook(gui_tick_hook);   // 调度器由定时器 ISR 驱动 (保持运行, 此屏暂不展示其数据)
+
+    draw_phone_ui();   // 540x960 竖屏: 渐变背景 + 状态栏 + 大时钟 + 2x2 组件 + 底部提示
 
     uint64_t last=plat_tick_ms();
     g_gui_quit = 0;
     while (!g_gui_quit) {
-        gui_kb_drain();
+        phone_serial_poll();   // 串口输入 退出/quit/exit/q 回车 -> 返回串口终端
         uint64_t now=plat_tick_ms();
-        if(now-last>=100){
+        if(now-last>=1000){
             last=now;
-            // P3: tick/流水线由定时器 ISR 异步推进; 这里只渲染实时状态 (临界区防与 ISR 竞争)
-            unsigned long f=irq_save();
-            gui_post_exec_render();   // 监控→状态栏→文件管理器覆盖层(若显示)
-            irq_restore(f);
+            // 静态锁屏: 暂不重绘 (保留节拍, 后续可接实时时钟/通知/应用屏)
         }
     }
-    sched_install_tick_hook(0);   // P3.5: 退出 GUI, 卸载 tick hook, 返回串口终端
+    sched_install_tick_hook(0);   // 退出 GUI, 卸载 tick hook, 返回串口终端
 }

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=540, initial-scale=1.0">
+<title>IN-OS Phone UI · 540x960</title>
+<link rel="stylesheet" href="css/font.css">
+<style>
+  /* ========= design tokens (from Pixso export) ========= */
+  :root{
+    --bg-0:#0a1327; --bg-1:#16294c; --bg-2:#33518a;
+    --card-bg:rgba(255,255,255,0.12);
+    --card-border:rgba(255,255,255,0.22);
+    --text-white:#ffffff;
+    --text-1:#c7d5ec;   /* date */
+    --text-2:#afc2de;   /* weather line */
+    --text-3:#dce6f6;   /* unlock / card title */
+    --text-4:#dce8ff;   /* card label */
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{width:540px;height:960px;overflow:hidden;background:#000;}
+  body{
+    font-family:"Inter-Regular","Microsoft YaHei",sans-serif;
+    color:#fff;
+    background:linear-gradient(135deg,var(--bg-0) 0%,var(--bg-1) 55%,var(--bg-2) 100%);
+  }
+  .screen{position:relative;width:540px;height:960px;overflow:hidden;}
+
+  /* ---------- status bar ---------- */
+  .statusbar{
+    position:absolute;top:0;left:0;right:0;height:44px;
+    display:flex;align-items:center;justify-content:space-between;
+    padding:0 22px;
+  }
+  .sb-time{font-family:"Inter-Semi Bold";font-size:16px;letter-spacing:.5px;}
+  .sb-right{display:flex;align-items:center;gap:8px;}
+  .sb-carrier{font-size:13px;font-family:"Inter-Medium";}
+  .sb-right img{height:15px;display:block;}
+  .battery{width:24px;height:12px;border:1.5px solid #fff;border-radius:3px;position:relative;opacity:.95;}
+  .battery::after{content:"";position:absolute;right:-3px;top:3px;width:2px;height:4px;background:#fff;border-radius:0 2px 2px 0;}
+  .battery i{position:absolute;left:1px;top:1px;bottom:1px;width:78%;background:#fff;border-radius:1px;}
+
+  /* ---------- clock block ---------- */
+  .clock{position:absolute;top:80px;left:24px;right:24px;}
+  .clock .time{font-family:"Inter-Light";font-size:92px;line-height:1;letter-spacing:-2px;color:var(--text-white);}
+  .clock .date{margin-top:10px;font-size:19px;color:var(--text-1);}
+  .clock .row{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:15px;color:var(--text-2);}
+  .clock .row.unlock{color:var(--text-3);}
+  .clock .row img{height:17px;display:block;}
+
+  /* ---------- widget grid ---------- */
+  .grid{position:absolute;top:330px;left:20px;right:20px;
+        display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  .card{
+    background:var(--card-bg);border:1px solid var(--card-border);
+    border-radius:22px;padding:16px 16px 14px;
+    display:flex;flex-direction:column;gap:6px;min-height:132px;
+    backdrop-filter:blur(2px);
+  }
+  .card .head{display:flex;align-items:center;justify-content:space-between;}
+  .card .label{font-size:13px;font-family:"Inter-Medium";color:var(--text-4);}
+  .card .head img{height:16px;opacity:.9;}
+  .card .big{font-size:32px;font-family:"Inter-Semi Bold";color:#fff;line-height:1.1;margin-top:2px;}
+  .card .sub{font-size:12px;color:var(--text-2);}
+  .card .track{margin-top:auto;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden;}
+  .card .track i{display:block;height:100%;background:#7fd1a3;border-radius:2px;}
+  .card.music .track i{background:#c9a3ff;}
+  .card .lines{font-size:12px;color:var(--text-1);line-height:1.5;margin-top:2px;}
+  .card .lines b{color:#fff;font-family:"Inter-Medium";font-weight:600;}
+
+  /* ---------- bottom hint ---------- */
+  .bottom{position:absolute;bottom:26px;left:0;right:0;text-align:center;}
+  .bottom .chev{font-size:18px;color:var(--text-2);margin-bottom:4px;}
+  .bottom .hint{font-size:12px;color:var(--text-2);opacity:.85;}
+</style>
+</head>
+<body>
+<div class="screen">
+
+  <!-- status bar -->
+  <div class="statusbar">
+    <div class="sb-time">09:41</div>
+    <div class="sb-right">
+      <span class="sb-carrier">中国移动 5G</span>
+      <img src="image/signal5.svg" alt="">
+      <img src="image/wifi5.svg" alt="">
+      <span class="battery"><i></i></span>
+    </div>
+  </div>
+
+  <!-- clock block -->
+  <div class="clock">
+    <div class="time">09:41</div>
+    <div class="date">星期一 · 10 月 14 日</div>
+    <div class="row"><img src="image/cloudsun.svg" alt=""><span>22° 多云 · 空气质量优 · 适合户外</span></div>
+    <div class="row unlock"><img src="image/fingerprint.svg" alt=""><span>轻触指纹或面容解锁</span></div>
+  </div>
+
+  <!-- widget grid 2x2 -->
+  <div class="grid">
+    <!-- weather -->
+    <div class="card weather">
+      <div class="head"><span class="label">北京 · 星期三</span><img src="image/sun.svg" alt=""></div>
+      <div class="big">22°</div>
+      <div class="sub">最高 24° · 最低 15°</div>
+    </div>
+    <!-- music -->
+    <div class="card music">
+      <div class="head"><span class="label">正在播放</span><img src="image/music.svg" alt=""></div>
+      <div class="big" style="font-size:20px;">星河入梦</div>
+      <div class="sub">陈晓 · 单曲循环</div>
+      <div class="track"><i style="width:62%"></i></div>
+    </div>
+    <!-- schedule -->
+    <div class="card schedule">
+      <div class="head"><span class="label">今日日程</span><img src="image/clapperboard.svg" alt=""></div>
+      <div class="lines"><b>10:30</b> 产品评审会</div>
+      <div class="lines" style="color:var(--text-2)">会议室 A3 · 1 小时</div>
+      <div class="lines"><b>14:00</b> 设计走查 · 线上</div>
+    </div>
+    <!-- health -->
+    <div class="card health">
+      <div class="head"><span class="label">运动健康</span><img src="image/footprints.svg" alt=""></div>
+      <div class="big">8,246 步</div>
+      <div class="sub">目标完成 82%</div>
+      <div class="track"><i style="width:82%"></i></div>
+    </div>
+  </div>
+
+  <!-- bottom hint -->
+  <div class="bottom">
+    <div class="chev">˄</div>
+    <div class="hint">上滑进入桌面 · 底部导航栏已隐藏</div>
+  </div>
+
+</div>
+</body>
+</html>
