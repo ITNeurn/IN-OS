@@ -791,6 +791,15 @@ void gui_main(void){
     sched_init();
     sched_install_tick_hook(gui_tick_hook);   // 调度器由定时器 ISR 驱动 (保持运行, 此屏暂不展示其数据)
 
+    // 桌面钩子: 若已用「设为桌面」安装桌面管理器包, 先在 EL0 跑它 (输出到串口),
+    // 再绘制默认手机 UI; 没设则直接用默认 UI。桌面包运行完会返回, 不占用图形循环。
+    const char *desk = pkg_desktop_name();
+    if (desk) {
+        kprintf("[gui] 启动桌面管理器: %s (EL0 运行)...\n", desk);
+        pkg_run(desk);
+        kprintf("[gui] 桌面管理器已退出, 回退默认手机 UI\n");
+    }
+
     draw_phone_ui();   // 540x960 竖屏: 渐变背景 + 状态栏 + 大时钟 + 2x2 组件 + 底部提示
 
     uint64_t last=plat_tick_ms();

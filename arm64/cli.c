@@ -64,6 +64,13 @@ static void cn_help(void) {
     kprintf("  内存            查看 MMU 状态与恒等映射区域 (mmu/paging)\n");
     kprintf("  用户任务 [数量] 在 EL0 运行用户任务演示, 协作式切换 (utask/usertask/yonghu)\n");
     kprintf("  翻译运行       X86镜像->编译->ARM翻译->注入EL0执行 流水线演示 (transrun/xlat/fanyi)\n");
+    kprintf("  软件列表       查看已安装软件 (pkgs/apps/list)\n");
+    kprintf("  运行软件 <名称> 运行已安装软件 (runapp/start)\n");
+    kprintf("  ---- 以下命令需先[提权] ----\n");
+    kprintf("  软件安装 <名称> [桌面管理器|系统工具|应用]  串口流式上传 INPK 包 (install/anzhuang)\n");
+    kprintf("  软件卸载 <名称> 移除已安装软件 (uninstall/remove)\n");
+    kprintf("  设为桌面 <名称>  把已装的桌面管理器设为系统桌面 (setdesktop)\n");
+    kprintf("  恢复默认        回退默认手机 UI 桌面 (defdesktop)\n");
     kprintf("  重启 / 关机\n");
     kprintf("提示: 不会打中文可直接敲拼音/英文, 如 bangzhu、help、su;\n");
     kprintf("      也可输入英文后回车直接执行 (命令名支持中英双语别名)。\n");
@@ -143,6 +150,12 @@ static void cli_exec(char *args[], int argc) {
     if (cmd_is(cmd, "启动UI", AL_UI)) {
         kprintf("正在进入图形界面…… 进入后输入「退出」(exit) 返回中文终端。\n");
         gui_main();
+        return;
+    }
+    if (cmd_is(cmd, "软件列表", AL_PKGLIST)) { pkg_list(); return; }
+    if (cmd_is(cmd, "运行软件", AL_PKGRUN)) {
+        if (argc < 2) { kprintf("用法: 运行软件 <已安装名称>\n"); return; }
+        pkg_run(args[1]);
         return;
     }
     if (cmd_is(cmd, "提权", AL_SU)) {
@@ -226,6 +239,52 @@ static void cli_exec(char *args[], int argc) {
         kprintf("正在运行 X86->ARM 翻译流水线演示 (L1 桩翻译: 输入原样输出, 产物注入 EL0)...\n");
         int rc = trans_demo_run();
         kprintf("翻译运行演示结束: %s\n", rc == 0 ? "成功" : "失败");
+        return;
+    }
+    if (cmd_is(cmd, "软件安装", AL_PKGINST)) {
+        if (argc < 2) { kprintf("用法: 软件安装 <名称> [桌面管理器|系统工具|应用]\n"); return; }
+        const char *name = args[1];
+        const char *type = (argc > 2) ? args[2] : "应用";
+        // 协议: 上位机先发 4 字节大端 total_len, 再发 total_len 字节包体
+        // 包体格式: 魔数INPK(4) + 载荷长度be32(4) + 载荷
+        kprintf("[pkg] READY type=%s, 等待 4 字节大端长度前缀...\n", type);
+        extern unsigned char g_pkg_rxbuf[];
+        uint32_t total = 0;
+        int b = 0;
+        uint64_t ddl = plat_tick_ms() + 30000;
+        while (b < 4) {
+            if (plat_tick_ms() > ddl) { kprintf("[pkg] 等待长度前缀超时\n"); return; }
+            int c = plat_getc();
+            if (c < 0) continue;
+            total = (total << 8) | (uint32_t)(unsigned char)c;
+            b++;
+        }
+        if (total < 8 || total > 4104) { kprintf("[pkg] 长度异常 (%u), 取消\n", (unsigned)total); return; }
+        kprintf("[pkg] 收到总长 = %u 字节, 接收包体...\n", (unsigned)total);
+        int got = 0;
+        ddl = plat_tick_ms() + 30000;
+        while (got < (int)total) {
+            if (plat_tick_ms() > ddl) { kprintf("[pkg] 接收超时 (%d/%u)\n", got, (unsigned)total); return; }
+            int c = plat_getc();
+            if (c < 0) continue;
+            g_pkg_rxbuf[got++] = (unsigned char)c;
+        }
+        int rc = pkg_install_buffer(name, type, total);
+        kprintf("[pkg] 安装结果: %s\n", rc == 0 ? "成功" : "失败");
+        return;
+    }
+    if (cmd_is(cmd, "软件卸载", AL_PKGUNINST)) {
+        if (argc < 2) { kprintf("用法: 软件卸载 <名称>\n"); return; }
+        pkg_uninstall(args[1]);
+        return;
+    }
+    if (cmd_is(cmd, "设为桌面", AL_SETDESK)) {
+        if (argc < 2) { kprintf("用法: 设为桌面 <已安装的桌面管理器名称>\n"); return; }
+        pkg_set_desktop(args[1]);
+        return;
+    }
+    if (cmd_is(cmd, "恢复默认", AL_DEFDESK)) {
+        pkg_clear_desktop();
         return;
     }
     if (cmd_is(cmd, "容错压测", AL_STRESS)) {

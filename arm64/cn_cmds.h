@@ -48,6 +48,12 @@ static const char *const AL_ECHO[]   = {"echo",0};
 static const char *const AL_IRQ[]    = {"irq",0};
 static const char *const AL_FILE[]   = {"file","filemgr","wenjian","wenjianguanliqi",0};   // 文件(资源管理器)
 static const char *const AL_FMCLOSE[]= {"close","guanbi","zhongduan","terminal",0};         // 关闭/返回终端
+static const char *const AL_PKGINST[]= {"install","anzhuang","software","ruanjian",0};        // 软件安装
+static const char *const AL_PKGLIST[]= {"pkgs","apps","list","ruanjianliebiao","yiruanzhuang",0}; // 软件列表
+static const char *const AL_PKGUNINST[]={"uninstall","remove","xiezai","ruanjianxiezai",0};    // 软件卸载
+static const char *const AL_PKGRUN[] = {"runapp","start","yunxingruanjian","qidongruanjian",0}; // 运行软件
+static const char *const AL_SETDESK[]= {"setdesktop","desktop","sheweizhuomian","zhuomian",0}; // 设为桌面
+static const char *const AL_DEFDESK[]= {"defdesktop","default","huifumoren","zhuomianhuifu",0}; // 恢复默认桌面
 
 // 中文任务状态名 (对应 task_state_t)
 // arm64 平台语义与 x86 端相反: 流水线是 X86编译 -> ARM翻译 (cn_cmds.h 随平台对称)
@@ -88,7 +94,9 @@ static int cmd_need_admin(const char *s) {
            cmd_is(s,"重启",AL_REBOOT) || cmd_is(s,"剔除",AL_KILL)   ||
            cmd_is(s,"卡死",AL_HANG)   || cmd_is(s,"备份自检",AL_SELFTEST) ||
            cmd_is(s,"容错压测",AL_STRESS) || cmd_is(s,"用户任务",AL_UTASK) ||
-           cmd_is(s,"翻译运行",AL_TRANSRUN);
+           cmd_is(s,"翻译运行",AL_TRANSRUN) || cmd_is(s,"软件安装",AL_PKGINST) ||
+           cmd_is(s,"软件卸载",AL_PKGUNINST) || cmd_is(s,"设为桌面",AL_SETDESK) ||
+           cmd_is(s,"恢复默认",AL_DEFDESK);
 }
 
 #endif // CN_CMDS_H

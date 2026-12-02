@@ -132,6 +132,15 @@ int         core_faulttest(int rounds);  // 容错压测: 损坏/位翻转/批�
 // ---- X86->ARM 翻译层 (trans_chain.c, 与 x86 端 arm2x86 对称) ----
 int         trans_demo_run(void);    // 端到端演示: X86镜像->编译->转换->注入EL0执行 (L1桩翻译)
 
+// ---- 软件包管理 (pkg.c: INPK 私有包格式 + 注册表 + 桌面管理器) ----
+int         pkg_install_buffer(const char *name, const char *type, uint32_t total); // 包体已收完, 校验并落盘
+void        pkg_list(void);
+int         pkg_uninstall(const char *name);
+int         pkg_run(const char *name);
+void        pkg_set_desktop(const char *name);
+void        pkg_clear_desktop(void);
+const char *pkg_desktop_name(void);  // 当前设为桌面的包名, NULL = 默认手机 UI
+
 // ---- CLI (cli.c) ----
 #define CLI_BUF_SIZE 256
 void cli_main(void);   // 进入交互式终端循环 (永不返回)
