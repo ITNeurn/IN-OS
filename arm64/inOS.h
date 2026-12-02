@@ -141,6 +141,18 @@ void        pkg_set_desktop(const char *name);
 void        pkg_clear_desktop(void);
 const char *pkg_desktop_name(void);  // 当前设为桌面的包名, NULL = 默认手机 UI
 
+// ---- 驱动总线 (drv.c: 最小自注册接口) ----
+typedef struct {
+    const char *name;
+    int  (*init)(void);
+    int  (*status)(char *buf, int max);
+} drv_t;
+int         drv_register(const char *name, int (*init)(void), int (*status)(char *, int));
+int         drv_init_all(void);      // 启动时统一调用所有驱动 init
+void        drv_register_platform(void);  // 登记内置平台驱动 (uart/irq/mmu)
+void        drv_list(void);
+void        drv_status(const char *name);
+
 // ---- CLI (cli.c) ----
 #define CLI_BUF_SIZE 256
 void cli_main(void);   // 进入交互式终端循环 (永不返回)

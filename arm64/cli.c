@@ -65,6 +65,8 @@ static void cn_help(void) {
     kprintf("  用户任务 [数量] 在 EL0 运行用户任务演示, 协作式切换 (utask/usertask/yonghu)\n");
     kprintf("  翻译运行       X86镜像->编译->ARM翻译->注入EL0执行 流水线演示 (transrun/xlat/fanyi)\n");
     kprintf("  软件列表       查看已安装软件 (pkgs/apps/list)\n");
+    kprintf("  驱动列表       查看已注册驱动 (drivers/drvs)\n");
+    kprintf("  驱动状态 <名>   查看单个驱动详情 (drvstat/drvinfo)\n");
     kprintf("  运行软件 <名称> 运行已安装软件 (runapp/start)\n");
     kprintf("  ---- 以下命令需先[提权] ----\n");
     kprintf("  软件安装 <名称> [桌面管理器|系统工具|应用]  串口流式上传 INPK 包 (install/anzhuang)\n");
@@ -153,6 +155,12 @@ static void cli_exec(char *args[], int argc) {
         return;
     }
     if (cmd_is(cmd, "软件列表", AL_PKGLIST)) { pkg_list(); return; }
+    if (cmd_is(cmd, "驱动列表", AL_DRVLIST)) { drv_list(); return; }
+    if (cmd_is(cmd, "驱动状态", AL_DRVSTAT)) {
+        if (argc < 2) { kprintf("用法: 驱动状态 <驱动名>   (驱动列表 查看全部)\n"); return; }
+        drv_status(args[1]);
+        return;
+    }
     if (cmd_is(cmd, "运行软件", AL_PKGRUN)) {
         if (argc < 2) { kprintf("用法: 运行软件 <已安装名称>\n"); return; }
         pkg_run(args[1]);

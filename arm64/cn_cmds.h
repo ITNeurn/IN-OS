@@ -54,6 +54,8 @@ static const char *const AL_PKGUNINST[]={"uninstall","remove","xiezai","ruanjian
 static const char *const AL_PKGRUN[] = {"runapp","start","yunxingruanjian","qidongruanjian",0}; // 运行软件
 static const char *const AL_SETDESK[]= {"setdesktop","desktop","sheweizhuomian","zhuomian",0}; // 设为桌面
 static const char *const AL_DEFDESK[]= {"defdesktop","default","huifumoren","zhuomianhuifu",0}; // 恢复默认桌面
+static const char *const AL_DRVLIST[]={"drivers","drvs","qudongqi","qudongliebiao",0};        // 驱动列表
+static const char *const AL_DRVSTAT[]= {"drvstat","drvinfo","qudongzhuangtai","qudong",0};     // 驱动状态
 
 // 中文任务状态名 (对应 task_state_t)
 // arm64 平台语义与 x86 端相反: 流水线是 X86编译 -> ARM翻译 (cn_cmds.h 随平台对称)
