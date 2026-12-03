@@ -7,6 +7,7 @@ SECTIONS {
     .vectors : ALIGN(0x800) { *(.vectors) }   /* VBAR_EL1 要求 2048 字节对齐 */
     .text : {
         *(.text.boot)
+        *(.text.smp)        /* 从核唤醒 trampoline (多核) */
         *(.text*)
         *(.usertext*)        /* M2: EL0 用户程序 (启动时复制到用户代码页) */
     }

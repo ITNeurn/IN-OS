@@ -153,6 +153,17 @@ void        drv_register_platform(void);  // 登记内置平台驱动 (uart/irq/
 void        drv_list(void);
 void        drv_status(const char *name);
 
+// ---- 多核启动 (smpboot.c, QEMU virt SMP via PSCI) ----
+void        smpboot_bringup_secondaries(void);  // core0 唤醒 core1..3
+void        secondary_c_main(int coreid);       // 从核入口 (boot.S trampoline 调)
+void        smpboot_status(void);               // 每核计数器/上线状态
+extern volatile int g_cpu_online[];
+
+// ---- PSCI 调用层 (psci.c) ----
+long        psci_version(void);
+long        psci_cpu_on(uint64_t mpidr, uint64_t entry);
+long        psci_affinity_info(uint64_t mpidr);
+
 // ---- CLI (cli.c) ----
 #define CLI_BUF_SIZE 256
 void cli_main(void);   // 进入交互式终端循环 (永不返回)

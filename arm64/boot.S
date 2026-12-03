@@ -94,11 +94,16 @@ _start:
     // 1. 关中断
     msr daifset, #0xf          // DAIF = 1111 (关 IRQ/FIQ/SError/调试)
 
-    // 1b. 清 SCTLR_EL1.A (bit 1): 关闭对齐检查, 允许非对齐内存访问
-    //     (packed 结构体/静态变量可能非 8 对齐, 编译器也可能生成非对齐访问)
-    mrs  x0, sctlr_el1
-    bic  x0, x0, #(1 << 1)
-    msr  sctlr_el1, x0
+    // 1b. 读 MPIDR 核号 (Aff0) 分叉: 只有 core0 做完整初始化, 从核走最小路径
+    mrs  x0, mpidr_el1
+    and  x0, x0, #0xFF          // x0 = core id (0..N)
+    cbnz x0, smpboot_trampoline
+
+    // ---------------- core 0 完整初始化 ----------------
+    // 清 SCTLR_EL1.A (bit 1): 关闭对齐检查, 允许非对齐内存访问
+    mrs  x1, sctlr_el1
+    bic  x1, x1, #(1 << 1)
+    msr  sctlr_el1, x1
     isb
 
     // 2. 设置当前异常级栈 (EL1)
@@ -106,7 +111,7 @@ _start:
     add  x1, x1, :lo12:stack_top
     mov  sp, x1
 
-    // 3. 清零 BSS
+    // 3. 清零 BSS  (仅 core0; 从核不动全局)
     adrp x2, __bss_start__
     add  x2, x2, :lo12:__bss_start__
     adrp x3, __bss_end__
@@ -127,8 +132,35 @@ _start:
 3:  wfe
     b    3b
 
+// ===================== 从核入口 =====================
+// QEMU virt -kernel: 所有核 reset 到镜像加载地址 (_start, 0x40080000)。
+// 从核 MPIDR!=0 在 _start 被 cbnz 导到这里。
+// 此时 core0 可能还在清 BSS/初始化全局, 从核不能直接跑 C。
+// 从核: 设栈 -> 装向量 -> WFE 等 core0 置 g_cpu_release=1 并 SEV 唤醒。
+.section .text.smp
+.globl smpboot_trampoline
+smpboot_trampoline:
+    msr daifset, #0xf              // 关中断
+
+    // 设自己栈 (每核 64KB, stack_top - coreid*65536)
+    mrs  x0, mpidr_el1
+    and  x0, x0, #0xFF
+    adrp x1, stack_top
+    add  x1, x1, :lo12:stack_top
+    mov  x2, #65536
+    mul  x3, x0, x2
+    sub  sp, x1, x3
+
+    // 装同一个异常向量表
+    adrp x4, vectors
+    add  x4, x4, :lo12:vectors
+    msr  vbar_el1, x4
+
+    // 跳 C 从核入口 (x0 = coreid) — PSCI 唤醒后直接跑
+    b    secondary_c_main
+
 .section .bss
 .align 16
 stack_bottom:
-    .skip 65536              // 64KB 内核栈
+    .skip 262144             // 256KB = 4 核 x 64KB (core0 在最高处, 从核向下偏移)
 stack_top:

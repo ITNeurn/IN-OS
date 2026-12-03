@@ -71,6 +71,9 @@ void kernel_main(void) {
     drv_register_platform();
     drv_init_all();
 
+    // 多核启动: core0 唤醒 core1..3 (从核跑独立计数循环; 调度/中断仍在 core0)
+    smpboot_bringup_secondaries();
+
     // P3.5: 启动先进入中文命令终端 (串口); 输入「启动UI」再进入 ramfb 图形桌面 (gui_main)
     cli_main();   // 永不返回: 中文命令终端; 「启动UI」进 GUI, 「退出」返回终端
     plat_halt();

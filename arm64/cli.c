@@ -156,6 +156,7 @@ static void cli_exec(char *args[], int argc) {
     }
     if (cmd_is(cmd, "软件列表", AL_PKGLIST)) { pkg_list(); return; }
     if (cmd_is(cmd, "驱动列表", AL_DRVLIST)) { drv_list(); return; }
+    if (cmd_is(cmd, "多核状态", AL_MPSTAT)) { smpboot_status(); return; }
     if (cmd_is(cmd, "驱动状态", AL_DRVSTAT)) {
         if (argc < 2) { kprintf("用法: 驱动状态 <驱动名>   (驱动列表 查看全部)\n"); return; }
         drv_status(args[1]);
