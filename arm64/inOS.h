@@ -152,6 +152,7 @@ int         drv_init_all(void);      // 启动时统一调用所有驱动 init
 void        drv_register_platform(void);  // 登记内置平台驱动 (uart/irq/mmu)
 void        drv_list(void);
 void        drv_status(const char *name);
+int         drv_count(void);
 
 // ---- 多核启动 (smpboot.c, QEMU virt SMP via PSCI) ----
 void        smpboot_bringup_secondaries(void);  // core0 唤醒 core1..3
@@ -163,6 +164,10 @@ extern volatile int g_cpu_online[];
 long        psci_version(void);
 long        psci_cpu_on(uint64_t mpidr, uint64_t entry);
 long        psci_affinity_info(uint64_t mpidr);
+
+// ---- 运行时驱动加载器 (drv_loader.c, DRVP 格式) ----
+int         drv_load_from_file(const char *name);   // 从 /apps/<名>.drvp 加载
+int         drv_load_payload(const char *name, const unsigned char *payload, int paylen);
 
 // ---- CLI (cli.c) ----
 #define CLI_BUF_SIZE 256

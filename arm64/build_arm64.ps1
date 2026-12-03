@@ -23,7 +23,7 @@ function C($src) {
 }
 
 Write-Host "[1/3] compile sources"
-C "boot.S"; C "klib.c"; C "sched.c"; C "cli.c"; C "plat_qemu.c"; C "irq.c"; C "kernel.c"; C "gui.c"; C "mmu.c"; C "core_backend.c"; C "core_chain.c"; C "trans_chain.c"; C "user.c"; C "user_asm.S"; C "pkg.c"; C "drv.c"; C "smpboot.c"; C "psci.c"
+C "boot.S"; C "klib.c"; C "sched.c"; C "cli.c"; C "plat_qemu.c"; C "irq.c"; C "kernel.c"; C "gui.c"; C "mmu.c"; C "core_backend.c"; C "core_chain.c"; C "trans_chain.c"; C "user.c"; C "user_asm.S"; C "pkg.c"; C "drv.c"; C "smpboot.c"; C "psci.c"; C "drv_loader.c"
 
 Write-Host "[2/3] link kernel.elf"
 & $LD -T link.ld @objects -o kernel.elf

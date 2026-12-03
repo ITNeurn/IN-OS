@@ -57,6 +57,7 @@ static const char *const AL_DEFDESK[]= {"defdesktop","default","huifumoren","zhu
 static const char *const AL_DRVLIST[]={"drivers","drvs","qudongqi","qudongliebiao",0};        // 驱动列表
 static const char *const AL_DRVSTAT[]= {"drvstat","drvinfo","qudongzhuangtai","qudong",0};     // 驱动状态
 static const char *const AL_MPSTAT[] = {"mpstat","cpuinfo","duohe","duohezhuangtai",0};        // 多核状态
+static const char *const AL_DRVLOAD[] = {"drvload","loaddrv","qudongjiazai","qudong",0};     // 驱动加载
 
 // 中文任务状态名 (对应 task_state_t)
 // arm64 平台语义与 x86 端相反: 流水线是 X86编译 -> ARM翻译 (cn_cmds.h 随平台对称)

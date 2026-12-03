@@ -19,6 +19,11 @@
 #define PKG_MAGIC1 'N'
 #define PKG_MAGIC2 'P'
 #define PKG_MAGIC3 'K'
+// DRVP 魔数 (驱动包, 与 INPK 同构, 仅魔数不同)
+#define DRVP_MAGIC0 'D'
+#define DRVP_MAGIC1 'R'
+#define DRVP_MAGIC2 'V'
+#define DRVP_MAGIC3 'P'
 #define PKG_MAX_PAYLOAD 4096
 #define PKG_REG_PATH "/apps/reg.inpk"
 #define PKG_DIR_PREFIX "/apps/"
@@ -35,13 +40,21 @@ static uint32_t be32_load(const unsigned char *p) {
            ((uint32_t)p[2] << 8)  |  (uint32_t)p[3];
 }
 
-// 构造 /apps/<name>.inpk 路径 (dst 至少 40 字节)
-static void pkg_path(const char *name, char *dst) {
+// 构造 /apps/<name>.<ext> 路径 (dst 至少 40 字节)
+static void pkg_path_ex(const char *name, const char *ext, char *dst) {
     int i = 0;
     while (PKG_DIR_PREFIX[i]) { dst[i] = PKG_DIR_PREFIX[i]; i++; }
     int n = 0;
     while (name[n] && n < PKG_MAX_NAME) { dst[i++] = name[n]; n++; }
-    dst[i++] = '.'; dst[i++] = 'i'; dst[i++] = 'n'; dst[i++] = 'p'; dst[i++] = 'k'; dst[i] = 0;
+    dst[i++] = '.';
+    int e = 0;
+    while (ext[e]) { dst[i++] = ext[e++]; }
+    dst[i] = 0;
+}
+
+// 构造 /apps/<name>.inpk 路径 (dst 至少 40 字节)
+static void pkg_path(const char *name, char *dst) {
+    pkg_path_ex(name, "inpk", dst);
 }
 
 // ---------- 注册表 ----------
@@ -119,9 +132,12 @@ int pkg_install_buffer(const char *name, const char *type, uint32_t total) {
         return -1;
     }
     unsigned char *buf = g_pkg_rxbuf;
-    if (buf[0] != PKG_MAGIC0 || buf[1] != PKG_MAGIC1 ||
-        buf[2] != PKG_MAGIC2 || buf[3] != PKG_MAGIC3) {
-        kprintf("[pkg] 魔数不符: %c%c%c%c (期望 INPK) — 已丢弃\n",
+    int is_drvp = (buf[0] == DRVP_MAGIC0 && buf[1] == DRVP_MAGIC1 &&
+                   buf[2] == DRVP_MAGIC2 && buf[3] == DRVP_MAGIC3);
+    int is_inpk = (buf[0] == PKG_MAGIC0 && buf[1] == PKG_MAGIC1 &&
+                   buf[2] == PKG_MAGIC2 && buf[3] == PKG_MAGIC3);
+    if (!is_drvp && !is_inpk) {
+        kprintf("[pkg] 魔数不符: %c%c%c%c (期望 INPK 或 DRVP) — 已丢弃\n",
                 buf[0], buf[1], buf[2], buf[3]);
         return -1;
     }
@@ -131,8 +147,11 @@ int pkg_install_buffer(const char *name, const char *type, uint32_t total) {
         return -1;
     }
 
+    // 驱动包类型自动修正为 "驱动"
+    if (is_drvp) type = "驱动";
+
     char path[48];
-    pkg_path(name, path);
+    pkg_path_ex(name, is_drvp ? "drvp" : "inpk", path);
     int fid = fs_file_open(path, 1);
     if (fid <= 0) { kprintf("[pkg] 无法创建 %s\n", path); return -1; }
     fs_file_write((unsigned int)fid, 0, buf, total);

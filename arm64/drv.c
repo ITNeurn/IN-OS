@@ -33,6 +33,8 @@ int drv_register(const char *name, int (*init)(void), int (*status)(char *, int)
     return g_drv_n - 1;
 }
 
+int drv_count(void) { return g_drv_n; }
+
 // 启动时统一调用所有已注册驱动的 init
 int drv_init_all(void) {
     int fail = 0;
