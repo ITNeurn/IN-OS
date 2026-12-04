@@ -2,6 +2,21 @@
 // P3.5: 接入原版中文命令系统 (cn_cmds.h), 支持中文/拼音/英文别名, UTF-8 串口
 #include "inOS.h"
 #include "cn_cmds.h"
+#include "widget.h"
+
+// T6 button test callback
+int g_wtest_clicked = 0;
+static void wtest_on_click(widget_t *w) {
+    (void)w;
+    g_wtest_clicked = 1;
+    kprintf("[button] clicked!\n");
+}
+
+// T8 demo list callback
+static void demo_on_select(widget_t *w, int idx, const char *item) {
+    (void)w;
+    kprintf("[demo] list selected idx=%d item=%s\n", idx, item);
+}
 
 static char cli_buf[CLI_BUF_SIZE];
 static int  g_priv = 0;       // 权限层: 0=用户层, 1=最高权限 (原版特色移植)
@@ -9,7 +24,14 @@ static int  g_priv = 0;       // 权限层: 0=用户层, 1=最高权限 (原版�
 static int getc_block(void) {
     int c;
     // 忙等轮询: wfe 可能在数据已入 FIFO 时死等不到事件, 故不使用 wfe
-    for (;;) { c = plat_getc(); if (c >= 0) return c; }
+    for (;;) {
+        c = plat_getc();
+        if (c >= 0) {
+            // 钩子: 可见字符同时作为键盘事件进入 input 队列
+            if (c >= 0x20 && c < 0x7F) input_push_key(c);
+            return c;
+        }
+    }
 }
 
 static void cli_readline(const char *prompt) {
@@ -165,6 +187,178 @@ static void cli_exec(char *args[], int argc) {
     if (cmd_is(cmd, "驱动状态", AL_DRVSTAT)) {
         if (argc < 2) { kprintf("用法: 驱动状态 <驱动名>   (驱动列表 查看全部)\n"); return; }
         drv_status(args[1]);
+        return;
+    }
+    if (kstrcmp(cmd, "输入测试") == 0 || kstrcmp(cmd, "inputtest") == 0) {
+        // 打印队列中积压的所有事件 (供端到端测试断言)
+        int n = 0;
+        input_event_t ev;
+        kprintf("[input] 队列长度=%d\n", input_count());
+        while (input_poll(&ev) == 0) {
+            if (ev.type == EV_KEY)
+                kprintf("[input_poll] EV_KEY key='%c' (%d)\n", (char)ev.key, ev.key);
+            else if (ev.type == EV_TOUCH_DOWN)
+                kprintf("[input_poll] EV_TOUCH_DOWN x=%d y=%d\n", ev.x, ev.y);
+            else if (ev.type == EV_TOUCH_MOVE)
+                kprintf("[input_poll] EV_TOUCH_MOVE x=%d y=%d\n", ev.x, ev.y);
+            else if (ev.type == EV_TOUCH_UP)
+                kprintf("[input_poll] EV_TOUCH_UP x=%d y=%d\n", ev.x, ev.y);
+            else
+                kprintf("[input_poll] type=%d\n", ev.type);
+            n++;
+        }
+        kprintf("[input] 已出队 %d 条事件\n", n);
+        return;
+    }
+    if (kstrcmp(cmd, "触摸注入") == 0 || kstrcmp(cmd, "touch") == 0) {
+        // 降级方案: 命令行注入触摸事件 (QEMU 无 USB 时的替代)
+        if (argc < 4) { kprintf("用法: 触摸注入 <x> <y> <down|move|up>\n"); return; }
+        int x = 0, y = 0;
+        for (const char *p = args[1]; *p; p++) x = x*10 + (*p - '0');
+        for (const char *p = args[2]; *p; p++) y = y*10 + (*p - '0');
+        int type = EV_TOUCH_DOWN;
+        if (args[3][0] == 'm') type = EV_TOUCH_MOVE;
+        else if (args[3][0] == 'u') type = EV_TOUCH_UP;
+        input_push_touch(type, x, y);
+        kprintf("[input] 已注入 %s @ (%d,%d)\n",
+                type == EV_TOUCH_DOWN ? "DOWN" : (type == EV_TOUCH_MOVE ? "MOVE" : "UP"), x, y);
+        return;
+    }
+    if (kstrcmp(cmd, "命中测试") == 0 || kstrcmp(cmd, "hittest") == 0) {
+        // T2 验证: 建两个重叠窗口, 命中测试应返回顶层
+        static int inited = 0;
+        static widget_t *win_a, *win_b, *child_in_b;
+        if (!inited) {
+            win_a = widget_create("win_a", 0, 0, 200, 200);
+            win_b = widget_create("win_b", 100, 100, 200, 200);
+            child_in_b = widget_create("btn1", 20, 20, 60, 30);
+            widget_add_child(win_b, child_in_b);
+            wm_push_window(win_a);   // bottom
+            wm_push_window(win_b);    // top
+            inited = 1;
+        }
+        // 测试多个坐标: 从窗口栈顶向下找第一个命中的窗口
+        struct { int x, y; const char *desc; } tests[] = {
+            {50,  50,  "A only (50,50)"},
+            {150, 150, "overlap (150,150)"},
+            {130, 130, "child btn1 (130,130)"},
+            {299, 299, "B only (299,299)"},
+        };
+        for (int i = 0; i < 4; i++) {
+            widget_t *hit = 0;
+            // walk window stack from top to bottom
+            for (int wi = wm_window_count() - 1; wi >= 0 && !hit; wi--) {
+                hit = widget_hit(wm_window_at(wi), tests[i].x, tests[i].y);
+            }
+            kprintf("[hittest] %s -> hit=%s\n", tests[i].desc, hit ? hit->name : "(none)");
+        }
+        return;
+    }
+    if (kstrcmp(cmd, "窗口测试") == 0 || kstrcmp(cmd, "wmtest") == 0) {
+        // T3: init fb, open window, render
+        int rc = gui_fb_init();
+        if (rc != 0) { kprintf("[wm] fb init failed rc=%d\n", rc); return; }
+        widget_t *win = wm_open_window(40, 80, 280, 200, "Test Window");
+        if (!win) { kprintf("[wm] open failed\n"); return; }
+        kprintf("[wm] window opened at (40,80) size 280x200\n");
+        wm_render_all();
+        kprintf("[wm] rendered (check framebuffer)\n");
+        return;
+    }
+    if (kstrcmp(cmd, "合成测试") == 0 || kstrcmp(cmd, "comptest") == 0) {
+        // T4: verify dirty-region compositor
+        gui_fb_init();
+        // frame 1: invalidate a rect, composite -> should draw
+        invalidate_rect(10, 10, 100, 50);
+        composite_frame();
+        kprintf("[composite] frames_drawn=%d idle=%d (expect drawn=1 idle=0)\n",
+                composite_frames_drawn(), composite_idle_frames());
+        // frame 2: no invalidate, composite -> idle (zero writes)
+        composite_frame();
+        kprintf("[composite] frames_drawn=%d idle=%d (expect drawn=1 idle=1)\n",
+                composite_frames_drawn(), composite_idle_frames());
+        // frame 3: invalidate another widget area
+        invalidate_rect(200, 200, 300, 300);
+        composite_frame();
+        kprintf("[composite] frames_drawn=%d idle=%d (expect drawn=2 idle=1)\n",
+                composite_frames_drawn(), composite_idle_frames());
+        return;
+    }
+    if (kstrcmp(cmd, "布局测试") == 0 || kstrcmp(cmd, "laytest") == 0) {
+        // T5: flex layout with 3 labels, gap=8
+        static widget_t *container, *l1, *l2, *l3;
+        static int inited2 = 0;
+        if (!inited2) {
+            container = widget_create("container", 0, 0, 200, 300);
+            l1 = widget_create("label1", 0, 0, 200, 24);
+            l2 = widget_create("label2", 0, 0, 200, 24);
+            l3 = widget_create("label3", 0, 0, 200, 24);
+            widget_add_child(container, l1);
+            widget_add_child(container, l2);
+            widget_add_child(container, l3);
+            inited2 = 1;
+        }
+        layout_flex(container, LAYOUT_FLEX_V, 8);
+        kprintf("[layout] label1: x=%d y=%d w=%d h=%d\n", l1->x, l1->y, l1->w, l1->h);
+        kprintf("[layout] label2: x=%d y=%d w=%d h=%d\n", l2->x, l2->y, l2->w, l2->h);
+        kprintf("[layout] label3: x=%d y=%d w=%d h=%d\n", l3->x, l3->y, l3->w, l3->h);
+        return;
+    }
+    if (kstrcmp(cmd, "控件测试") == 0 || kstrcmp(cmd, "wtest") == 0) {
+        // T6: create window with button, inject touch event to test on_click
+        static widget_t *win = 0;
+        static widget_t *btn = 0;
+        extern int g_wtest_clicked;
+        if (!win) {
+            gui_fb_init();
+            win = wm_open_window(30, 50, 260, 150, "Controls Test");
+            // button at (20, 40) size 100x30 inside window -> global (50, 90) to (150, 120)
+            btn = widget_button(win, 20, 40, 100, 30, "Click Me", wtest_on_click);
+            wm_render_all();
+            kprintf("[wtest] window+button created, button at global (~50,90)-(150,120)\n");
+        }
+        // simulate touch down at button center (global 100, 105)
+        input_push_touch(EV_TOUCH_DOWN, 100, 105);
+        // dispatch event
+        input_event_t ev;
+        while (input_poll(&ev) == 0) {
+            event_dispatch(&ev);
+        }
+        kprintf("[wtest] clicked=%d (expect 1)\n", g_wtest_clicked);
+        return;
+    }
+    if (kstrcmp(cmd, "工具包") == 0 || kstrcmp(cmd, "gtk") == 0) {
+        // T7: start/stop UI main loop (independent of gui_main)
+        if (argc < 2) { kprintf("用法: 工具包 start|stop|status|demo\n"); return; }
+        if (kstrcmp(args[1], "start") == 0) { ui_start(); return; }
+        if (kstrcmp(args[1], "stop") == 0)  { ui_stop(); return; }
+        if (kstrcmp(args[1], "status") == 0) {
+            kprintf("[ui] running=%d heartbeat=%d dirty=%d\n",
+                    ui_is_running(), ui_heartbeat(), composite_dirty_count());
+            return;
+        }
+        if (kstrcmp(args[1], "demo") == 0) {
+            // T8: demo UI app - window with button + label + list
+            static widget_t *dwin = 0;
+            static widget_t *dbtn = 0;
+            static widget_t *dlbl = 0;
+            static widget_t *dlist = 0;
+            static const char *items[] = {"Item A", "Item B", "Item C", "Item D"};
+            if (!dwin) {
+                gui_fb_init();
+                dwin = wm_open_window(40, 60, 300, 280, "Demo App");
+                dlbl = widget_label(dwin, 10, 30, "Welcome to IN-OS UI");
+                dbtn = widget_button(dwin, 10, 60, 120, 30, "Click Me", wtest_on_click);
+                dlist = widget_list(dwin, 10, 100, 280, 150, items, 4, demo_on_select);
+                ui_start();
+                wm_render_all();
+                kprintf("[demo] demo UI created: window+label+button+list\n");
+            } else {
+                kprintf("[demo] already running\n");
+            }
+            return;
+        }
+        kprintf("用法: 工具包 start|stop|status|demo\n");
         return;
     }
     if (cmd_is(cmd, "运行软件", AL_PKGRUN)) {

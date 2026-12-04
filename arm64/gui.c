@@ -814,3 +814,30 @@ void gui_main(void){
     }
     sched_install_tick_hook(0);   // 退出 GUI, 卸载 tick hook, 返回串口终端
 }
+
+// ---- 公开 framebuffer 接口 (供 widget/wm 绘图用) ----
+int gui_fb_width(void)  { return (int)g_fb_w; }
+int gui_fb_height(void) { return (int)g_fb_h; }
+int gui_fb_ready(void)  { return (g_fb != 0); }
+
+// 公开初始化: 从串口终端路径也能启动 framebuffer (供 wm 测试用)
+int gui_fb_init(void) {
+    if (g_fb) return 0;   // already ready
+    int rc = ramfb_init();
+    if (rc != 0) return rc;
+    g_fb = (volatile uint8_t*)(uintptr_t)FB_PHYS;
+    g_fb_w = FB_W; g_fb_h = FB_H; g_pitch = FB_STRIDE; g_bppb = 4; g_swaprb = 0;
+    kmemset((void*)g_fb, 0, (uint64_t)g_pitch * g_fb_h);
+    kprintf("[gui] fb ready: %ux%u@32\n", g_fb_w, g_fb_h);
+    return 0;
+}
+
+void gui_fb_fill(int x0, int y0, int x1, int y1, uint32_t c) {
+    fb_fill(x0, y0, x1, y1, c);
+}
+void gui_fb_putpx(int x, int y, uint32_t c) {
+    fb_putpx(x, y, c);
+}
+void gui_fb_str(int x, int y, const char *s, uint32_t fg, uint32_t bg) {
+    fb_str(x, y, s, fg, bg);
+}

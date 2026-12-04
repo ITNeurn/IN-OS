@@ -177,4 +177,13 @@ void cli_main(void);   // 进入交互式终端循环 (永不返回)
 void gui_main(void);   // 帧缓冲图形桌面主循环 (永不返回)
 void gui_bootanim_play(void);   // 开机动画 (ramfb + fw_cfg 外部帧数据; 缺失则跳过)
 
+// ---- Input (input.c: 事件队列) ----
+#include "input.h"
+
+// ---- UI main loop (ui_main.c) ----
+void ui_start(void);
+void ui_stop(void);
+int  ui_is_running(void);
+int  ui_heartbeat(void);
+
 #endif

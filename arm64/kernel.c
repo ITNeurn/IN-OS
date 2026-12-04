@@ -71,6 +71,10 @@ void kernel_main(void) {
     drv_register_platform();
     drv_init_all();
 
+    // 输入子系统: 事件队列 + USB 探测 (降级到串口键盘)
+    input_init();
+    usb_input_init();
+
     // 多核启动: core0 唤醒 core1..3 (从核跑独立计数循环; 调度/中断仍在 core0)
     smpboot_bringup_secondaries();
 
